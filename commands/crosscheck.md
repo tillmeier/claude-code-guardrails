@@ -1,6 +1,6 @@
 ---
 name: crosscheck
-description: Cross-check recent, not-yet-verified work — in ANY project. Reconstruct what you shipped or optimized lately and haven't confirmed, find where each change's evidence lives (logs / DB / generated output / endpoint / UI / CI — discover, don't assume), and report honestly: does it run clean, did new problems appear, did the intended fixes actually work. Two rules — verify before asserting, and "ran" ≠ "worked". Read-only. Optional focus hint as argument.
+description: "Cross-check recent, not-yet-verified work in any project: reconstruct what shipped or was optimized lately, find where each change's evidence lives (logs, DB, output, endpoint, UI, CI), and report whether it runs clean, caused new problems and did what it was meant to. Read-only. Optional focus hint."
 argument-hint: "[optional focus — a project or change to scope to]"
 ---
 

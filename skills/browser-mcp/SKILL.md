@@ -33,16 +33,23 @@ user's running Chrome), the setup the plugin README suggests. If yours have othe
   A redirect leaks the same way: a call that triggers a navigation, `evaluate_script` included,
   reports `Page navigated to <final URL>`, so an SSO login that lands on `#token=…` prints the
   token. Let the user run such a login, or plan to rotate whatever lands in the URL.
+- **Copy buttons carry the secret in their label.** Listing a dialog's button texts and
+  `aria-label`s printed `Copy to clipboard: <client secret>` into the transcript, and the secret had
+  to be rotated. On any page that shows a credential, return only booleans or counts inline; read a
+  value with `evaluate_script` + `filePath`, and grep snapshots through a redacting `sed`.
 - **Snapshots contain what the page shows**: a password-manager entry's notes, a revealed password
   field. Save big snapshots to a file and grep them for uids only. Don't snapshot a filled password
   field, and if you did, delete the file.
 - **Pasting does not work over CDP**: `press_key Meta+v` inserts nothing and
   `navigator.clipboard.readText()` times out. A secret the user must enter goes onto the clipboard
-  outside the transcript (`pbcopy < file` on macOS), and the user pastes it.
+  outside the transcript, and the user pastes it. A file written by `evaluate_script` `filePath`
+  holds the JSON-serialized return value, quotes included: decode it on the way, never print it
+  (macOS: `python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1])))' <file> | pbcopy`).
 - **New password for a signup**: generate it in the page (`crypto.getRandomValues`). Set it through
   the native value setter, then fire `input` / `keyup` / `change` / `blur` (plus jQuery's triggers if
   the page uses jQuery). Return it only through `evaluate_script` with `filePath` (the file is
-  written `0600`), never as a tool argument. Chrome does not autofill over CDP.
+  written `0600`), never as a tool argument. Chrome does not autofill over CDP; to log in later,
+  decode that file onto the clipboard as above.
 
 ## Cheapest check first (defaults, not dogma)
 Images cost by pixels (~1.3–1.5k tokens each; webp and png cost the same). In measured sessions
@@ -90,7 +97,20 @@ screenshots took about 40 % of all browser-tool context.
 - **Don't spoof a phone `userAgent` when third-party embeds matter.** An iOS Safari UA on Chrome
   with `navigator.webdriver` failed Cloudflare Turnstile: an embedded video answered 401 with "We
   couldn't verify the security of your connection", while the desktop UA in the same tab streamed
-  fine. Emulate the viewport only.
+  fine. Emulate the viewport only. Even then, an isolated context that was once emulated as `mobile`
+  (viewport only) kept getting the block back at desktop width, while a fresh `isolatedContext`
+  played fine. So before calling a video block in a context that was ever emulated a page bug, or
+  dismissing it, repeat the check in a fresh `isolatedContext` with the same device settings.
+- **Ad tech classifies the device by user agent, not viewport.** A desktop UA at 390 px was served
+  as desktop, so no mobile ad rule applied and a whole measurement was desktop. To measure ads or
+  consent per device, set a phone UA in the same `emulate` call (and mind the embed caveat above).
+- **Ads and fixed elements in screenshots:**
+  - A cross-origin ad iframe renders only once its tab is in front (`select_page` with
+    `bringToFront`) and the ad has been on screen; before that the slot is white.
+  - In mobile emulation `take_screenshot` drops every `position:fixed` element, including your own
+    labels: an anchor ad was displayed in the DOM and missing from the shot. To show one, run
+    `window.scrollTo(0,0)` and set the element to `position:absolute; top:<innerHeight − height>px`,
+    and tell the user the shot was staged that way.
 
 ## Tabs
 - Page tools need `pageId` (since 1.8). Close every page you open.
@@ -161,9 +181,12 @@ screenshots took about 40 % of all browser-tool context.
   and read them back through an independent read call. Then do the rest, stopping on the first
   error. Parse list responses by nesting depth: records that were edited before can start with a
   different first field.
-- **Cross-origin iframe:** `evaluate_script` can't reach into it, but `take_snapshot` lists its
-  content with uids, so `click` and `upload_file` work inside it. To script it, load the iframe's
-  `src` as the top-level page.
+- **Cross-origin iframe:** a plain `evaluate_script` can't reach into it, but `take_snapshot` lists
+  its content with uids, so `click` and `upload_file` work inside it. **Pass a uid from inside the
+  frame as an `args` element** and the function runs in that frame: reading and setting a large
+  textarea there (native value setter + `input` / `change`), then MCP `click` on the frame's own
+  Apply button, persisted. Loading the iframe's `src` as the top-level page is the fallback; on
+  editors that hold a lock it opens a second session.
 - **Big page:** `take_snapshot` with `filePath`, then grep the file for the uids you need instead of
   reading the snapshot inline.
 - **`upload_file`** takes several paths in one call. "clicking it did not trigger a file chooser"
@@ -180,6 +203,14 @@ screenshots took about 40 % of all browser-tool context.
 - **Signup with email confirmation:** if the user's webmail is open in the attached browser, poll its
   message rows inside one `evaluate_script`. Tracking links often carry the target base64-encoded in
   a path segment. Decode it, assert the expected domain and path, then navigate there directly.
+
+## Raw CDP when the MCP server is down
+- Chrome can ask the user to allow remote debugging for EVERY new connection; a script that
+  reconnects per step floods them with dialogs. Hold one WebSocket for the whole job (for example
+  a small daemon behind a unix socket).
+- A background tab that has been hidden for about 5 minutes gets intensive timer throttling:
+  `setTimeout(50)` took 54 s, so in-page polling loops time out while the script keeps running.
+  Wait with a timer inside a Worker instead (64 ms measured).
 
 ## Preparing a React form for the user to submit
 - **`fill` / `fill_form` can append to a prefilled input** ("Acme" + "Jane" → "AcmeJane"), and on

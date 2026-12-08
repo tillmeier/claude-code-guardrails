@@ -32,6 +32,9 @@
 # - Pre-flight SSH check (3s timeout, BatchMode) skips unreachable hosts cleanly.
 # - "Unreachable" usually means: DNS doesn't resolve OR host key not yet accepted
 #   (run `ssh <host>` manually once to accept the host key).
+# - A full run over 10 hosts took > 7 min (measured); wrapping it in `timeout 400` ends in
+#   exit 124 mid-fleet, not a hang. Hosts drop out sporadically ("no answer from host"):
+#   re-check just those with a temp conf: `source <real conf>` + `SERVERS=(a b)`, then --conf=<it>.
 # - Skills sync the entire directory (e.g. SKILL.md + examples.md). No --delete by
 #   design — files only on remote stay untouched, so per-server tweaks are safe.
 # - Scripts sync single files with rsync -a, which preserves the executable bit.

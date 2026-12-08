@@ -19,9 +19,9 @@ Analyze this session and save all important learnings to the appropriate documen
 
 First, quickly scan the session for learnings and **triage each one to the cheapest tier that can
 carry it**. CLAUDE.md is loaded in full on every single session; everything below it loads on demand
-or on path-match. Default AWAY from CLAUDE.md — it is the most expensive shelf in the house, and a
-bloated one measurably *reduces* instruction adherence (official: "Bloated CLAUDE.md files cause
-Claude to ignore your actual instructions").
+or on path-match. Default AWAY from CLAUDE.md — it is the most expensive shelf in the house: loaded in
+full at every session start, so each line is paid for in every session. (Official guidance also warns that
+bloated files get their rules lost; no byte threshold is measured, see Budget gate.)
 
 | # | Learning shape | Goes to | Loads |
 |---|---|---|---|
@@ -98,9 +98,6 @@ when editing Y" prose currently living in CLAUDE.md belongs here. Two caveats, b
 
 - ✅ `- DECIMAL columns return STRINGS — cast (float) before zero-guards. Why: .claude/docs/x.md`
 - ❌ a paragraph recounting the debugging session, the symptom, the three wrong hypotheses and the fix
-
-**Examples that pass**: "Use dependency injection for all services" · "Always run `npm run validate`
-before committing" · "API responses must follow JSend".
 
 **Examples that FAIL** (and where they go instead): "In `.ss` templates use `<% else_if %>`"
 → rules (`paths: themes/**/*.ss`) · "Deploy = pull, flush as www-data, reload FPM" → skill ·
@@ -238,22 +235,11 @@ and flags memory bloat. `wc` is the cheap in-session proxy.
   *every* session, and say what the file now costs. Suggest a prune pass (`/cleanup-docs`,
   `/refactor-claude-md`, or `/doctor`'s trim proposals).
 
-**What the evidence actually says** (checked against primary sources 2026-08-15, not folklore):
-McMillan 2026 ([arXiv 2605.10039](https://arxiv.org/abs/2605.10039), 1,650 Claude Code sessions)
-varied CLAUDE.md across 25/100/250/500 lines — padded with *realistic rule-like content*, so rule
-count co-varied — and found compliance 60.0/65.2/67.7/64.0 % with an **affirmative null** (p=0.16,
-linear trend p=0.625, BF₁₀ 0.05–0.10). File size did not measurably reduce adherence in that range.
-Three caveats keep this from being a licence to grow: the measured rule was one trivial syntactic
-marker (`// @tracked`), and the paper itself says demanding instructions "are subject to additional
-failure modes … that the marker does not capture"; it explicitly does **not** contradict the
-attention-dilution literature at longer context scales; and it is a single unreplicated preprint.
-So: stop asserting a byte-based adherence cliff, keep the cost discipline.
-
-**The largest measured effect is within-session drift, not file size** — compliance odds fall ~5.6 %
-per additional function generated (OR=0.944, pooled; the paper calls the shape non-monotonic), with
-the median first omission at function 4.
-That is the real argument for **tier 0**: anything that must hold every time belongs in a hook or a
-build gate, where it fires deterministically, not in prose that decays as the session runs long.
+**What the evidence says:** file size alone has no measured adherence effect (one unreplicated preprint,
+[arXiv 2605.10039](https://arxiv.org/abs/2605.10039), 1,650 sessions, one trivial marker rule; demanding
+instructions may fail differently). So stop asserting a byte-based adherence cliff; the case for the bands is
+token cost. The largest measured effect is within-session drift (see tier 0 above), which is why anything
+that must hold every time belongs in a hook or a build gate, not in prose that decays as the session runs long.
 
 Free trick worth using: **block-level HTML comments in CLAUDE.md are stripped before injection**, so
 `<!-- maintainer note -->` costs zero context. Park rationale for humans there instead of in prose.
@@ -332,35 +318,6 @@ that exists only in the index.
 
 ## Common Issues
 - [Problem]: [Solution]
-```
-
-## Example Output
-
-After analyzing the session, you might update:
-
-**CLAUDE.md** (added under Code Style):
-```markdown
-- Use Result<T, E> pattern for error handling
-- Prefer composition over inheritance
-```
-
-**.claude/local.md** (added under Debugging):
-```markdown
-- Enable React Query devtools: `import { ReactQueryDevtools } from '@tanstack/react-query-devtools'`
-- Profile database queries: `EXPLAIN ANALYZE` in psql
-```
-
-**.claude/docs/error-handling.md** (new file):
-```markdown
-# Error Handling Patterns
-
-## Overview
-Standardized error handling using Result pattern
-
-## Key Learnings
-- All service methods return Result<T, Error>
-- Use custom error classes extending BaseError
-- Log errors with structured format: `logger.error({ err, context })`
 ```
 
 ## Completion Check

@@ -35,11 +35,23 @@ Do not start Phase 2 until the step list and scope are confirmed.
 For each step, in order:
 
 1. **Implement** just that increment — the smallest change that stands on its own. No reaching ahead
-   into later steps.
+   into later steps. Before editing, check what the step has to reach (callers, tests, fixtures,
+   config, exports) and follow the plan's `Reuse:` line if it has one. If you find an existing helper
+   the plan missed, stop and ask before switching to it, even when a project rule names it: the
+   switch can change where or how the code runs. For a bug fix, write the regression test first and
+   run it before touching the code: it must fail on the intended assertion, not on an import or
+   fixture error. Never undo edits in the shared working tree to stage a red run; use a scratch copy
+   if the fix already exists. Then grep every caller of the function you touch; fix the root cause
+   once in shared code when the evidence shows all callers share the fault, otherwise fix it where it
+   occurs. Code you move or merge keeps its
+   error handling and validation. Remove imports, helpers and flags your own change made unused;
+   mention other dead code in the report instead of deleting it.
 2. **Verify it** before moving on: drive the actual behavior the step changed (run the path, hit the
    endpoint, exercise the flow) — not "it compiles." Reuse `/verify`'s logic-mode discipline. If a
    `/plan` spec exists, check this step against its **Verification plan** section. State what you
    drove and what you observed.
+   For a bug fix, rerun the regression test from step 1: it must pass now. If the same symptom
+   survives a second fix, stop and re-diagnose from the evidence; report before a third attempt.
 3. **Report** the step in one or two lines: what changed, what you verified, green/red — then
    continue to the next step. Keep the momentum visible.
 
@@ -56,7 +68,12 @@ on the guess; stating it lets the user settle the question in one word.
 Stop the loop and report the moment any of these happen (this is the "stop if something unforeseen
 happens" clause, made explicit):
 
-- An unexpected error, failing verification, or behavior that contradicts the plan's assumptions.
+- An unexpected error, failing verification (an intended red run of a new regression test is not
+  one), or behavior that contradicts the plan's assumptions.
+- The step needs a dependency the approved plan does not list, a package install fails (never retry
+  with a similarly named package), or you find an existing helper the plan missed that would change
+  the agreed approach.
+- A bug fix still fails after its second attempt (see step 2).
 - The change turns out bigger or more entangled than the plan assumed (hidden blast radius).
 - A step would require an **irreversible or out-of-scope action** — deleting data, a force op,
   pushing to main/master, touching prod, a schema migration the plan didn't call for.

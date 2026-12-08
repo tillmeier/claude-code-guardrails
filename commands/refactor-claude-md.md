@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: refactor-claude-md
 description: Refactor a project's Claude documentation to the distributed pattern — lean CLAUDE.md core + on-demand tiers (.claude/docs/ feature details, .claude/rules/ path-scoped conventions, nested per-subsystem CLAUDE.md, .claude/local.md environment), with an auto-generated doc index and no @-imports. Detects misplaced content and reorganizes; backs up before changes.
 ---
@@ -11,7 +12,7 @@ Analyze and refactor the project's Claude documentation system following the dis
 
 1. **Audit existing documentation structure**:
    - Check for existing CLAUDE.md, .claude/local.md, and .claude/docs/ files
-   - Note any CLAUDE.local.md files (deprecated naming)
+   - Note any CLAUDE.local.md files
    - Identify misplaced content that should be redistributed
 
 2. **Analyze project characteristics**:
@@ -83,18 +84,13 @@ Create/update CLAUDE.md with this optimized structure:
      bites Claude: required env vars, a service that must be up, a step that fails silently. -->
 - [Required var / running service / silent-failure step]
 
-## ⚡ Claude Code Instructions
-- Run tests before committing
-- Update relevant docs in .claude/docs/ when adding features
-- Ask for clarification on ambiguous requirements
-- For detailed implementation patterns, check .claude/docs/
 ```
 
 ### 2. Environment-Specific .claude/local.md
 
 Create/update .claude/local.md for environment-specific details:
 
-**⚠️ IMPORTANT: This file MUST be gitignored as it contains environment-specific configurations**
+`.claude/local.md` must be gitignored: it holds machine-specific paths and settings.
 
 ```markdown
 # Local Development Environment
@@ -107,7 +103,7 @@ Create/update .claude/local.md for environment-specific details:
 ## Environment Setup
 ```bash
 # Specific setup commands
-export API_KEY="local-dev-key"
+export SERVICE_URL="http://localhost:3000"   # no secrets here
 pyenv local 3.11.5
 ```
 
@@ -176,7 +172,7 @@ Organize detailed documentation by feature/module:
 - NOT: directory layouts, dependency lists, file-by-file descriptions, quick-start/install steps,
   API docs, tutorials, or anything Claude works out by reading the code
 
-**local.md (Environment-specific - MUST BE GITIGNORED)**:
+**local.md (Environment-specific, gitignored)**:
 - System requirements
 - Local setup instructions
 - Environment variables
@@ -184,8 +180,7 @@ Organize detailed documentation by feature/module:
 - Debugging tools and tips
 - Performance optimizations
 - Differences between environments
-- Personal API keys or secrets
-- Machine-specific paths
+- Machine-specific paths (no credentials; those stay in the environment or a secret store)
 
 **.claude/docs/ (Feature-specific - COMMITTED TO GIT, loads on read)**:
 - Detailed implementation guides
@@ -214,10 +209,16 @@ Organize detailed documentation by feature/module:
 
 ## Implementation Steps
 
-1. **Backup existing files**: 
+1. **Backup existing files**: copy only the docs you will edit, never the whole `.claude/` directory
+   (it can hold worktrees and tmp output; 3.2 GB measured in one repo):
    ```bash
-   cp CLAUDE.md CLAUDE.md.backup
-   cp -r .claude .claude.backup
+   du -sh .claude/*                                   # look before you copy
+   B=<scratchpad>/docs-backup && mkdir -p "$B"
+   # every CLAUDE.md (root, .claude/, nested) plus rules/ and docs/, relative paths kept
+   git ls-files -co --exclude-standard -- '*CLAUDE.md' '.claude/rules/*' '.claude/docs/*' \
+     | while IFS= read -r f; do mkdir -p "$B/$(dirname "$f")" && cp -p "$f" "$B/$f"; done
+   [ -f .claude/local.md ] && mkdir -p "$B/.claude" && cp -p .claude/local.md "$B/.claude/"   # gitignored
+   find "$B" -type f | sort                           # must list every file you are about to edit
    ```
 
 2. **Create directory structure**:
@@ -230,7 +231,6 @@ Organize detailed documentation by feature/module:
    # Add to .gitignore
    echo ".claude/local.md" >> .gitignore
    ```
-   **Critical**: .claude/local.md MUST be gitignored as it contains environment-specific configurations
 
 4. **Redistribute content**:
    - Move environment-specific content from CLAUDE.md to .claude/local.md
@@ -247,13 +247,9 @@ Organize detailed documentation by feature/module:
    - Replace any @ imports with descriptive text in documentation index
    - Ensure no circular dependencies
 
-7. **Create local.md template** (optional):
-   ```bash
-   # Create a template for team members
-   cp .claude/local.md .claude/local.md.template
-   # Add note at top of template
-   echo "# Copy this to local.md and customize for your environment" > .claude/local.md.template
-   ```
+7. **Create local.md template** (optional): write `.claude/local.md.template` by hand with the section
+   headings and `[...]` placeholders only, never a `cp` of the real local.md (it holds machine-specific
+   values). First line: `# Copy this to local.md and customize for your environment`.
 
 8. **Validate structure**:
    - Confirm all essential commands work
@@ -275,25 +271,14 @@ Organize detailed documentation by feature/module:
 
 ## Best Practices Applied
 
-1. **Context Efficiency**: Keep CLAUDE.md concise (~200 lines max). But budget the *whole* always-on
+1. **Context Efficiency**: Keep CLAUDE.md concise (~200 lines). Budget the *whole* always-on
    tier, not one file: CLAUDE.md + the user-global `~/.claude/CLAUDE.md` + any auto-memory index all
-   load every session and compete for the model's ~150-200 reliable-instruction ceiling. Measure the
-   sum (`wc -c` ÷ 4 ≈ tokens); push everything situational to on-demand tiers (docs/rules/nested/skills)
-2. **Living Documentation**: Use # in Claude Code to add learnings on the fly
-3. **Clear Hierarchy**: Use consistent heading levels and formatting
-4. **Actionable Content**: Focus on commands and patterns, not theory
-5. **Cross-References**: Link between related docs without @ imports
-6. **Version Control**: 
-   - **ALWAYS gitignore .claude/local.md** (environment-specific)
+   load every session, so their sum is a per-session token cost. Measure it (`wc -c` ÷ 4 ≈ tokens);
+   push everything situational to on-demand tiers (docs/rules/nested/skills)
+2. **Living Documentation**: Ask Claude to add a learning to CLAUDE.md
+3. **Version Control**:
+   - Gitignore .claude/local.md (environment-specific)
    - Commit CLAUDE.md and .claude/docs/ (shared documentation)
    - Optionally commit .claude/local.md.template as a starting point
-
-## Follow-up Actions
-
-1. **Create missing slash commands** referenced in documentation
-2. **Set up MCP servers** if beneficial for the project
-3. **Document team-specific workflows** in .claude/docs/workflows.md
-4. **Add code examples** to .claude/docs/ for complex patterns
-5. **Create templates** in .claude/docs/templates/ for common tasks
 
 Remember: The goal is to make Claude Code understand your project deeply while maintaining clear separation between always-relevant info (CLAUDE.md), environment-specific details (local.md), and detailed feature documentation (docs/).

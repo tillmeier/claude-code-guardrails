@@ -182,6 +182,25 @@ Each one cost real work in a repo several sessions used at once.
   your new files in the shared tree:
   a leftover UNTRACKED copy of a file the next pull brings aborts the owners' `pull --rebase`
   ("untracked working tree files would be overwritten").
+- **`pull --ff-only` refuses when a file another session changed locally also changed upstream.**
+  `git merge-file` exits with the NUMBER of conflicts, not success or failure, and two appends at the
+  end of the same file always conflict, so never copy its result into the working tree unchecked
+  (`grep -c '^[<=>]\{7\}'` must print 0). For a pure append it is safer to: save the local file, check
+  that it starts with the HEAD version, make sure the path is unstaged (`git restore --staged -- <f>`;
+  with the append staged, `git checkout -- <f>` restores the staged copy and `pull --ff-only` still
+  refuses), `git checkout -- <f>`, `pull --ff-only`, then rebuild the file as upstream plus the saved
+  extra lines. That shortcut holds only while upstream's new tail and the local extra lines are
+  disjoint; if upstream already carries part of them, reconcile the two tails by hand.
+- **`git update-index --chmod` restages the working-tree content.** Given a path, update-index
+  re-reads the file from the working tree, so a "mode-only" commit on a file with another session's
+  uncommitted hunks swept their whole feature into the default branch, and it took a revert to undo
+  it. A mode-only change: check that the path has nothing staged (`git diff --cached -- <path>` is
+  empty; `--cacheinfo` replaces the index entry, staged content included), then
+  `git update-index --cacheinfo <new mode>,$(git rev-parse HEAD:<path>),<path>` (blob from HEAD, the
+  mode you want), and `git diff --cached -- <path>` must show only the `old mode` / `new mode` lines.
+  The root cause was the step before: a partial-index blob for a CONTENT change was built with a
+  typed `--cacheinfo 100755,…` and carried the wrong mode. When you build such a blob, take the mode
+  from `git ls-tree HEAD <path>`, never type it.
 - **The checkout may be on another session's branch.** The session-start snapshot said `master`; a
   parallel session had switched the shared checkout since, and `git checkout -b` branched off their
   branch and moved the checkout out from under them. Run `git status -sb` before branching, and

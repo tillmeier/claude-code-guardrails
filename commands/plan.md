@@ -27,6 +27,24 @@ Do NOT edit anything yet. Understand the ground truth first.
   delegate the sweep to the `Explore` agent (read-only) so you map naming/conventions without
   burning main-context. Wait for it before writing the spec.
 
+**Check what exists and what the change must reach.** Before drafting the spec, record the answers
+in the `Reuse:` line under Approach, one item each:
+1. Need: what the task requires, and what you deliberately do not build (options, flexibility,
+   features nobody asked for).
+2. Repo: `git grep` for an existing helper, component or pattern with the same purpose and cite
+   `path:line`. One canonical hit: use or extend it. Several copies and none canonical: say so and
+   name the one to build on; do not add another copy. Before reusing, read what it does on errors
+   and edge cases, not only its signature; if the semantics differ, say why a new one is justified.
+3. Platform: a standard library, framework or platform API (WordPress core, for example) that
+   already does it, unless the repo wraps it.
+4. Dependencies: one already in the project's manifest (composer.json, package.json, requirements).
+   A new dependency is the last option: one line on why 1 to 3 fail, listed under Risks & unknowns
+   for the user to approve.
+
+`Reuse: none found (grepped: <terms>)` is a valid answer. This check limits new code only: it never
+removes requested scope, tests the plan lists, validation at trust boundaries, parameterised queries,
+or error handling that prevents data loss.
+
 **Honor the anti-fabrication rule** (README → Design rules): every file path, env var,
 function, DB column, or flag that goes into the spec must be either cited to a real location
 (`path:line`) or hedged (`probably X — grep first`). A spec full of guessed identifiers is worse
@@ -60,9 +78,11 @@ Date: <YYYY-MM-DD> · Repo/branch: <repo> @ <branch>
 
 ## Approach
 <the chosen path, 2-5 lines. If you rejected an alternative for a real reason, one line on why.>
+`Reuse:` <the Phase 1 check: need / repo hit path:line / platform / dependency, one line each>
 
 ## Files to touch
 - `path:line` — <what changes>   (every path cited or hedged — no blind identifiers)
+<callers, tests, fixtures, config and exports the change has to reach, each marked "check" or "edit">
 
 ## Risks & unknowns
 - <what could break / what you're unsure about; mark the irreversible ones>
@@ -70,6 +90,9 @@ Date: <YYYY-MM-DD> · Repo/branch: <repo> @ <branch>
 ## Verification plan   ← this is the contract /verify checks
 - <how we PROVE it works: the exact flow to drive + expected observable behavior.
    Not "tests pass" — what user-visible/behavioral thing must be true.>
+- <for new non-trivial logic (a branch, loop, parser, money or security): one small check that
+   exercises it, a test or an assert-based self-check. The repo's own test policy wins; if no check
+   is planned, say why.>
 
 ## Rollback
 <how to undo if it goes wrong — revert commit / feature flag / restore path>

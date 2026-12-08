@@ -226,7 +226,7 @@ all_present() {
   [ "$status" -eq 0 ]
   hasnt "commands in both"
   has "– hooks wired in user settings: sql-guard"
-  has "not wired: session-start compact-handoff-inject git-staging-guard format-file precompact-handoff"
+  has "not wired: session-start compact-handoff-inject git-staging-guard proc-pattern-guard format-file precompact-handoff"
 }
 
 @test "setup-check: a hanging claude mcp list is cut off by PID — plain, TERM-ignoring, and with a grandchild holding stdout" {
