@@ -163,6 +163,14 @@ screenshots took about 40 % of all browser-tool context.
 - **A hidden login form on every page does not mean you are logged out.** `input[name=pwd]` matched
   on every page of a fully authenticated session. Detect the logged-in state positively: a logout
   link, the account number, a field only a logged-in user sees.
+- **A snapshot right after navigation can miss late-rendered rows.** A record list came back empty
+  although the records existed. Wait for an element only the loaded state has (poll in
+  `evaluate_script`), then snapshot.
+- **A dialog that did not close keeps answering.** A JS click on "Not now" did nothing, so later
+  reads came from the stale dialog with the previous item's value; only `press_key Escape` closed
+  it. Before trusting a value read from a dialog, assert the dialog names the item you meant. A
+  button can also take the first click while still drawn as disabled: read the result, don't
+  re-click.
 - **After a write, check from outside the panel** before concluding anything. DNS records that a
   panel creates asynchronously were missing from `dig` right after saving and present minutes later.
 
