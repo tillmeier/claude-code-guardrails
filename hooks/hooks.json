@@ -1,5 +1,5 @@
 {
-  "description": "Guardrails that fire outside the model's judgment: block bulk git staging, WHERE-less SQL and killing or counting processes by pattern before the Bash call runs (exit 2), record the session-start commit plus a snapshot of already-dirty files for /verify and /critical-review, snapshot work state before context compaction and feed it back into the context right after it, and run the project's own formatter (Biome/Prettier/black/php-cs-fixer, only if the project configured one) after every edit.",
+  "description": "Guardrails that fire outside the model's judgment: block bulk git staging, WHERE-less SQL and killing or counting processes by pattern before the Bash call runs (exit 2), deny launching a visible automation browser from a command or a written script, record the session-start commit plus a snapshot of already-dirty files for /verify and /critical-review, snapshot work state before context compaction and feed it back into the context right after it, and run the project's own formatter (Biome/Prettier/black/php-cs-fixer, only if the project configured one) after every edit.",
   "hooks": {
     "SessionStart": [
       {
@@ -39,6 +39,16 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/proc-pattern-guard.sh\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/headed-browser-guard.sh\"",
             "timeout": 10
           }
         ]

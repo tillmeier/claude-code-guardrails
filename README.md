@@ -7,9 +7,9 @@ Hooks, commands and an output style I use with [Claude Code](https://code.claude
 from my private config.
 
 - **Hooks** — run outside the model's judgment: block bulk `git add` / `git commit -a`,
-  WHERE-less SQL and `pkill` / `killall` / `pgrep -f` before the Bash call executes, record the session-start commit, snapshot work
-  state before context compaction and feed it back in right after, run the project's own formatter
-  after edits.
+  WHERE-less SQL, `pkill` / `killall` / `pgrep -f` and visible automation-browser launches before
+  the call executes, record the session-start commit, snapshot work state before context
+  compaction and feed it back in right after, run the project's own formatter after edits.
 - **Commands** — a delivery loop (`/plan` → `/implement` → `/verify` → `/critical-review` →
   `/crosscheck`) and doc-maintenance commands (`/save-learnings-to-docs`, `/cleanup-docs`,
   `/refactor-claude-md`, `/init-local-md`).
@@ -83,6 +83,9 @@ script at `~/claude-code-guardrails/scripts/review-backend.sh`; for a checkout e
     {"type": "command", "command": "bash \"$HOME/claude-code-guardrails/hooks/sql-guard.sh\"", "timeout": 10},
     {"type": "command", "command": "bash \"$HOME/claude-code-guardrails/hooks/git-staging-guard.sh\"", "timeout": 10},
     {"type": "command", "command": "bash \"$HOME/claude-code-guardrails/hooks/proc-pattern-guard.sh\"", "timeout": 10}
+  ]},
+  {"matcher": "Bash|Write|Edit|MultiEdit", "hooks": [
+    {"type": "command", "command": "bash \"$HOME/claude-code-guardrails/hooks/headed-browser-guard.sh\"", "timeout": 10}
   ]}],
   "PostToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [{"type": "command", "command": "bash \"$HOME/claude-code-guardrails/hooks/format-file.sh\"", "timeout": 60}]}],
   "PreCompact": [{"hooks": [{"type": "command", "command": "bash \"$HOME/claude-code-guardrails/hooks/precompact-handoff.sh\"", "timeout": 30}]}]
@@ -101,6 +104,7 @@ own (see [Reviewer backend](#reviewer-backend)). Tests need
 | `git-staging-guard.sh` | PreToolUse (Bash) | Denies `git add -A/--all/-u/--update` with no pathspec, a whole-tree pathspec (`.`, `:/`, `-- .`) unless an `:(exclude)` narrows it, and `git commit -a/-am/--all` — incl. `git -C` forms, command chains, `(…)`, `$(…)`, `{ …; }` |
 | `sql-guard.sh` | PreToolUse (Bash) | Denies `DROP TABLE/DATABASE`, `TRUNCATE [TABLE] t`, `DELETE FROM t` with no WHERE (also when a redirect, pipe or second statement follows), on any line of the command |
 | `proc-pattern-guard.sh` | PreToolUse (Bash) | Denies `pkill`, `killall` and `pgrep -f/--full` (also behind `sudo`/`xargs`/`timeout`, in `$(…)`, inside `ssh host '…'` and `bash -c '…'`): a pattern also matches other Claude sessions and the caller's own shell. Allows `kill <pid>`, `pgrep -x`, `killall` of macOS system daemons, and `PROC_PATTERN_OK=1 pgrep -f "jo[b]"` |
+| `headed-browser-guard.sh` | PreToolUse (Bash, Write, Edit, MultiEdit) | Denies an explicit headed launch of an automation browser, which takes the keyboard focus: `headless=False` / `headless: false` / `headless=0`, `--headed`, `--no-headless`, `PWDEBUG=1`, `page.pause(`, `playwright … --debug`/`--ui` in a command or in a written `.js/.ts/.py/.sh` file. Allows the same text with the marker `headed-ok` (a run you want to watch), searches (`grep`, `rg`, `git grep/log/diff/show` as the command word, nothing chained after them), commit and tag messages, an Edit of a file that already carries the marker, and everything with `CLAUDE_ALLOW_HEADED=1` |
 | `session-start.sh` | SessionStart | Writes HEAD, the list of already-dirty files and a blob of each one's content to per-session marker files, so `/verify` and `/critical-review` can scope to what this session changed. Write-once per session id: the re-fire after a compaction or resume keeps the original baseline |
 | `precompact-handoff.sh` | PreCompact | Appends branch, last commits, dirty files and the newest plan file to `~/.claude/handoffs/<session>.md` (override dir with `CLAUDE_HANDOFF_DIR`); GC after 14 days |
 | `compact-handoff-inject.sh` | SessionStart (`compact`) | Feeds the last section of that handoff file back into the context right after the compaction (`additionalContext`, capped at 2500 characters); silent for any other start |
@@ -127,12 +131,14 @@ Notes:
 
 - Only exit 2 blocks a tool call; exit 1 is a non-blocking notice and the call proceeds. The
   tests assert exit codes, not just messages.
-- The three Bash guards gate on a pure-bash prefilter and only parse JSON when the payload could
+- The four Bash guards gate on a pure-bash prefilter and only parse JSON when the payload could
   match, so they cost ~milliseconds on unrelated calls. Numbers in
   [docs/git-staging-safety.md](docs/git-staging-safety.md).
 - They are habit guards, not sandboxes: they inspect text, and an unusual spelling can evade
-  them. A payload that merely *mentions* a guarded command (docs, commit messages) passes — and
-  if it trips the guard anyway, write it with Edit/Write instead of Bash.
+  them. A payload that merely *mentions* a guarded command (docs, commit messages) usually
+  passes. The browser guard is the exception: it judges any text in a Bash command except a
+  commit or tag message and a lone search. If a guard trips on text, write it with Edit/Write
+  instead of Bash.
 
 ## Commands
 
@@ -232,7 +238,7 @@ exit 2 on findings; `--dry-run` shows what would transfer.
 ## Tests
 
 ```bash
-bats tests/        # 193 tests: guard patterns, SQL guard, process guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
+bats tests/        # 225 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run

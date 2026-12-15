@@ -24,6 +24,10 @@ user's running Chrome), the setup the plugin README suggests. If yours have othe
 - **A misspelled server flag does not stop the server.** It prints `Unknown arguments: --x` to
   stderr, which Claude Code does not show, and starts without it. Check that a flag took effect by
   its behaviour (screenshot size, which profile is in use), not by the server starting.
+- **Your own Playwright / Puppeteer scripts run headless** (the default; no `headless=False` or
+  `--headed`, also not with `channel="chrome"`). A headed run pulls a window to the front of the
+  user's screen every time it opens a page and takes the keyboard focus. The `headed-browser-guard`
+  hook denies explicit headed launches; the marker `headed-ok` is for a run the user asked to watch.
 
 ## Secrets
 - **Never put a secret into a URL or anything a tool echoes.** A Basic-Auth page fails with
@@ -195,8 +199,9 @@ screenshots took about 40 % of all browser-tool context.
   textarea there (native value setter + `input` / `change`), then MCP `click` on the frame's own
   Apply button, persisted. Loading the iframe's `src` as the top-level page is the fallback; on
   editors that hold a lock it opens a second session.
-- **Big page:** `take_snapshot` with `filePath`, then grep the file for the uids you need instead of
-  reading the snapshot inline.
+- **Big page:** `take_snapshot` with `selector` (1.16+: one subtree; a site header was 882
+  characters against 33k for the whole page; it errors if the match has no accessibility nodes), or
+  with `filePath` and grep the file for the uids you need instead of reading the snapshot inline.
 - **`upload_file`** takes several paths in one call. "clicking it did not trigger a file chooser"
   means the element navigates or opens something else. Follow it and use the real file button there.
 - **Leaving a stateful SPA raises a `beforeunload` dialog** that blocks every further call. Accept it

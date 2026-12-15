@@ -297,6 +297,14 @@ If an entry has grown into a paragraph of dates, hostnames and MR numbers, that 
 belongs in the topic file — **verify it's there, then shrink the index line**. Never delete a fact
 that exists only in the index.
 
+### When adding to an existing skill (site- or app-specific knowledge):
+- `SKILL.md` loads IN FULL on every invocation, so its body holds only what every use needs. Knowledge about
+  one site, app or vendor goes to `skills/<skill>/reference/<topic>.md` (one `## <Site>` section each; a new
+  site = a new section, not a new skill) and gets ONE pointer line in `SKILL.md`:
+  `- <Site> (<what is tricky there>): reference/sites.md`. Reference files are read on demand and sit one level
+  below `SKILL.md` (progressive disclosure). Why: a browser skill reached 19 KB because every session appended
+  its site there.
+
 ### When updating .claude/local.md:
 - Never commit this file (it's gitignored)
 - Focus on developer experience improvements
