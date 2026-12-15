@@ -37,6 +37,10 @@ The README says what the pieces do; this is the why and the numbers.
   2026-11-18, one run each). Tested with codex CLI 0.170.0; 0.163 does not know the name (400
   `model_not_found`), the versions in between are untested. To stay on the old model, set
   `CODEX_REVIEW_MODEL="gpt-6.1-sol"` in the conf.
+  `gpt-6.3-astra` (flagship) is opt-in, not the default: in one parallel run on the same diff
+  (maintainer, 2026-12-15, CLI 0.170) it found sol's 3 real bugs plus 1 more, 0 false alarms, 166 s;
+  sol had 1 false alarm, 203 s. One run, plan-quota cost unmeasured, entitlement on smaller ChatGPT
+  plans untested. To try it: `CODEX_REVIEW_MODEL="gpt-6.3-astra"` in the conf.
   Negative control (2026-11-18, CLI 0.170.0): `CODEX_REVIEW_MODEL=gpt-bogus-0` through the script →
   codex prints the 400 and exits 1, the script exits 4 with empty stdout. CLIs up to 0.155 exit 0 on
   that 400; the script then relies on the empty `-o` file (exit 4 "no final message written") —
