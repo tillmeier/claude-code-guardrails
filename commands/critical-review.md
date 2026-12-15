@@ -108,7 +108,7 @@ message (auto-detecting feature clusters from history is too heuristic; use `--s
 **Step 2: Resolve REVIEW_BASE.**
 
 First, in every mode, take over the session files of a forked session. A fork (`claude --resume <id>
---fork-session`, or a session moved to another account) continues the conversation under a NEW
+--fork-session`, or, sometimes, a session moved to another account) continues the conversation under a NEW
 session id, and every session file above is keyed by id: without this the fork finds no last review,
 and the start hook has stamped a start at the fork's HEAD, which hides everything before the fork.
 The script copies the parent's markers (read from `forkedFrom` in the fork's transcript), is silent
@@ -119,7 +119,10 @@ INHERIT="<dir of RB>/review-marker-inherit.py"
 [ -f "$INHERIT" ] && python3 "$INHERIT" "${CLAUDE_SESSION_ID}"
 ```
 
-If it reports an inherited marker, commits from before the fork count as this session's (`OWN_COMMITS`).
+The script is silent on a rerun (for example after `/verify` already inherited), so its output does not
+decide ownership: a fork's conversation carries the parent's history, and Step 3b collects
+`OWN_COMMITS` from the commit outputs before and after the fork alike. If it says the parent's start
+marker is gone, tell the user the scope before the fork is incomplete and offer `--base <ref>`.
 
 Priority order:
 

@@ -243,7 +243,7 @@ exit 2 on findings; `--dry-run` shows what would transfer.
 ## Tests
 
 ```bash
-bats tests/        # 239 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
+bats tests/        # 241 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run
@@ -278,6 +278,9 @@ the reviewers found in this port are in [docs/review-backend.md](docs/review-bac
   logger, classifies the session's lines with `scripts/scope-delta.sh` instead of inline awk (a
   broken snapshot lookup goes to "scope unverifiable" rather than to the full diff), and stops
   instead of reviewing its own diff when no reviewer is available.
+- `critical-review.md` and `verify.md` read the start marker file before
+  `CLAUDE_SESSION_START_COMMIT`: after a fork only the file holds the inherited start (my copy has
+  no env export).
 - `compact-handoff-inject.sh` refuses session ids that are not `[A-Za-z0-9._-]` before building a
   path from them.
 - `format-file.sh` reads the file path from the hook JSON itself, no `jq` wrapper needed.

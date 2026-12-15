@@ -129,6 +129,30 @@ get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
   [ -z "$output" ]
 }
 
+@test "inherit: a transcript naming two different parents copies nothing" {
+  transcript new old
+  printf '%s\n' '{"type":"user","sessionId":"new","forkedFrom":{"sessionId":"other"},"timestamp":"2026-12-01T00:00:00Z"}' \
+    >> "$P/proj/new.jsonl"
+  mark last-review old $((T0 + 10)) R; mark start old "$T0" S
+  run python3 "$INHERIT" new
+  [ "$status" -eq 0 ]
+  [ "$(get last-review commit new)" = ABSENT ]
+  [ "$(get start commit new)" = ABSENT ]
+}
+
+@test "inherit: a fork whose parent has no start marker left says so" {
+  transcript new old
+  mark last-review old $((T0 + 10)) R
+  run python3 "$INHERIT" new
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q '^fork of old: no session-start marker left'
+  # a parent that still has one: no warning
+  mark start old "$T0" S
+  run python3 "$INHERIT" new
+  [ "$status" -eq 0 ]
+  [ -z "$(printf '%s\n' "$output" | grep 'no session-start marker left')" ]
+}
+
 @test "inherit wiring: /critical-review calls the script and reads the start FILE before the env var" {
   CR="$ROOT/commands/critical-review.md"
   grep -q 'INHERIT="<dir of RB>/review-marker-inherit.py"' "$CR"

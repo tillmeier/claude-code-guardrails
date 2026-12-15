@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Give a forked session the /critical-review markers of the session it was forked from.
 
-A fork (`claude --resume <id> --fork-session`, or a session moved to another account) continues the
+A fork (`claude --resume <id> --fork-session`, or, sometimes, a session moved to another account) continues the
 conversation under a NEW session id, but the session files are keyed by id: the fork finds neither its
 last-review marker nor the start the conversation really had, and the start hook stamps a fresh one at
 the fork's HEAD, so a review silently loses everything before the fork. Every record a forked transcript
@@ -63,7 +63,10 @@ def parent_of(sid):
                     link = rec.get("forkedFrom") if isinstance(rec, dict) else None
                     if not isinstance(link, dict):      # the word inside a message text, not the field
                         continue
-                    parent = parent or link.get("sessionId")
+                    named = link.get("sessionId")
+                    if parent is not None and named != parent:     # two parents: no cutoff can be trusted
+                        return None, None
+                    parent = named
                     try:
                         ts = datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp()
                         last = ts if last is None else max(last, ts)
@@ -96,11 +99,13 @@ def main(argv):
     need_review = mtime(path("last-review", "commit", sid)) is None
     start = mtime(path("start", "commit", sid))
     start_src, cutoff, cur, seen = None, None, sid, {sid}
+    first_parent, saw_start = None, False
     for _ in range(MAX_DEPTH):
         parent, copied = parent_of(cur)
         if parent is None or parent in seen:
             break
         seen.add(parent)
+        first_parent = first_parent or parent
         if copied is None:                              # no timestamp: nothing above can be dated
             need_review = False
         else:
@@ -112,12 +117,16 @@ def main(argv):
                 print(f"last-review marker inherited from {parent}")
                 need_review = False
         t = mtime(path("start", "commit", parent))
+        saw_start = saw_start or t is not None
         if t is not None and (start is None or t < start):
             start, start_src = t, parent
         cur = parent
     if start_src:
         copy_set("start", start_src, sid)
         print(f"session-start marker inherited from {start_src}")
+    if first_parent and not saw_start:                  # e.g. GC'd after 7 days: the start stays the fork's own
+        print(f"fork of {first_parent}: no session-start marker left for it (expired?), so the scope before the "
+              "fork is incomplete; pass an explicit base (--base <ref>) to cover it")
     return 0
 
 

@@ -20,7 +20,7 @@ Reuse the base commit this plugin's `SessionStart` hook recorded when the sessio
 (`hooks/session-start.sh` writes a marker file keyed by session id, and exports
 `CLAUDE_SESSION_START_COMMIT` where the harness supports env-file exports).
 
-A forked session (`claude --resume <id> --fork-session`, or a session moved to another account) has
+A forked session (`claude --resume <id> --fork-session`, or, sometimes, a session moved to another account) has
 a new session id: the script below takes over the parent's start marker first, else everything
 committed before the fork drops out of the scope. Silent when this is not a fork; skipped when the
 plugin root is empty (installed by hand). The marker FILE is read before the env var, because after a

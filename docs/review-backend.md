@@ -184,7 +184,7 @@ Found by a parallel session on 2026-11-04, then reproduced in a scratch repo her
 
 ## Forked sessions: markers follow the parent
 
-- A fork (`claude --resume <id> --fork-session`, or a session moved to another account) continues
+- A fork (`claude --resume <id> --fork-session`, or, sometimes, a session moved to another account) continues
   the conversation under a new session id. The session files are keyed by id, so the fork had no
   last-review marker and the hook stamped a start at the fork's HEAD: both commands lost
   everything before the fork.
@@ -200,6 +200,14 @@ Found by a parallel session on 2026-11-04, then reproduced in a scratch repo her
 - Test lesson: the first port built `claude-session-session-start-*`, and fixture tests that wrote
   markers under the same assumed names passed. Only a test that creates the markers with the real
   hook caught it. Tests of a consumer of session files drive the real producer.
+- Not every account move forks: 42 of 104 moves on 10-15 Dec 2026 got a new id, none of 186 in the
+  two weeks before (cause unknown). The script is silent when there is no fork.
+- From the v0.12.0 review (gpt-6.3-astra): a transcript naming two different parents copies nothing
+  (the cutoff came from any parent's records); a fork whose parent's start marker is gone (the hook
+  GCs after 7 days) now says so and points to `--base`. Known gap: after two forks, a missing
+  GRANDPARENT start goes unreported, because the parent's own later start counts as "a start exists".
+  Dropped as theoretical: a non-atomic copy and a parent review racing the mtime check (millisecond
+  windows).
 
 ## Gotchas found while building
 
