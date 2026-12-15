@@ -30,17 +30,24 @@ The README says what the pieces do; this is the why and the numbers.
   absent that, the model default — low for gpt-5.6-sol. The script passes
   `-c model_reasoning_effort=<pin>` on both codex paths; verified that the override shows in the run
   header and that an invalid value fails the request instead of falling back.
-- **Default codex model `gpt-6.2-sol` since v0.6.0** (was gpt-6.1-sol since v0.3.0, before that
-  gpt-5.6-sol). Mind the renaming: in the GPT-6 family `sol` is the mid tier (`astra` = flagship,
-  `luna` = small), unlike 5.6 where `sol` was the top. On a diff with four planted bugs 6.2-sol
-  found 4 of 4 through this script, and 6.1-sol had found the same four (maintainer's measurement,
-  2026-11-18, one run each). Tested with codex CLI 0.170.0; 0.163 does not know the name (400
-  `model_not_found`), the versions in between are untested. To stay on the old model, set
-  `CODEX_REVIEW_MODEL="gpt-6.1-sol"` in the conf.
-  `gpt-6.3-astra` (flagship) is opt-in, not the default: in one parallel run on the same diff
-  (maintainer, 2026-12-15, CLI 0.170) it found sol's 3 real bugs plus 1 more, 0 false alarms, 166 s;
-  sol had 1 false alarm, 203 s. One run, plan-quota cost unmeasured, entitlement on smaller ChatGPT
-  plans untested. To try it: `CODEX_REVIEW_MODEL="gpt-6.3-astra"` in the conf.
+- **Default codex model `gpt-6.3-astra` since v0.11.0**, the flagship (gpt-6.2-sol since v0.6.0,
+  gpt-6.1-sol since v0.3.0, before that gpt-5.6-sol). Mind the renaming: in the GPT-6 family `sol`
+  is the mid tier (`astra` = flagship, `luna` = small), unlike 5.6 where `sol` was the top. Basis:
+  one parallel run on the same diff (maintainer, 2026-12-15, CLI 0.170): astra found sol's 3 real
+  bugs plus 1 more, 0 false alarms, 166 s; sol had 1 false alarm, 203 s. Plan-quota cost not
+  measured. Earlier: on a diff with four planted bugs 6.2-sol and 6.1-sol each found 4 of 4
+  (2026-11-18, one run each). Tested with codex CLI 0.170.0; 0.163 does not know the GPT-6.2+ names
+  (400 `model_not_found`), the versions in between are untested.
+- **Per-run model: `--model <name>`** (script flag; `/critical-review --model` and `/plan --codex
+  --model` pass it through). It beats the env and the conf, applies to whichever backend runs, and is
+  refused for `custom`. Codex short names: `astra` = gpt-6.3-astra, `sol` = gpt-6.2-sol (the cheaper
+  choice for light changes or frequent runs); anything else is passed as given. The short names also
+  work in `CODEX_REVIEW_MODEL`. To stay on sol for good: `CODEX_REVIEW_MODEL="sol"` in the conf.
+- **Not every ChatGPT plan may use every model.** Measured on the maintainer's plan (2026-12-15, CLI
+  0.170): accepted gpt-6.3-astra, gpt-6.2-astra, gpt-6.2-sol; refused ("not supported when using
+  Codex with a ChatGPT account") gpt-6.3-sol, gpt-6.3-luna, gpt-6.2-luna. Smaller plans are untested.
+  A refusal is exit 4 like any failed run, and the script then names the way out (`--model sol` or
+  `CODEX_REVIEW_MODEL`) instead of leaving only the vendor's error.
   Negative control (2026-11-18, CLI 0.170.0): `CODEX_REVIEW_MODEL=gpt-bogus-0` through the script →
   codex prints the 400 and exits 1, the script exits 4 with empty stdout. CLIs up to 0.155 exit 0 on
   that 400; the script then relies on the empty `-o` file (exit 4 "no final message written") —

@@ -10,10 +10,11 @@ REVIEWER=""
 
 # Model pins. Pin explicitly: a vendor default can be deprecated or unavailable on your account
 # without warning, and a review that silently ran on a fallback model is worse than none.
-# gpt-6.2-sol needs codex CLI 0.170 (tested with 0.170.0; 0.163 does not know it). In the GPT-6
-# family "sol" is the MID tier (astra = flagship, luna = small). An unknown name fails the run
-# (exit 4), it does not fall back — see docs/review-backend.md for the old-CLI caveat.
-CODEX_REVIEW_MODEL="gpt-6.2-sol"
+# The GPT-6 models need codex CLI 0.170 (tested with 0.170.0; 0.163 does not know them). "astra" is
+# the flagship and the default; "sol" is the mid tier and cheaper on your plan quota. Short names
+# astra / sol work here and in --model. A model your account may not use, or an unknown name, fails
+# the run (exit 4) and says so — it does not fall back. Old-CLI caveat: docs/review-backend.md.
+CODEX_REVIEW_MODEL="gpt-6.3-astra"
 CLAUDE_REVIEW_MODEL="claude-opus-5"
 # An `agy models` slug; the reasoning effort is part of the slug (-low/-medium/-high/-xhigh).
 GEMINI_REVIEW_MODEL="gemini-4-neon-high"

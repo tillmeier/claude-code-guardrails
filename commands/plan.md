@@ -1,7 +1,7 @@
 ---
 name: plan
-description: Front-load a task with a short, cited design spec and get approval BEFORE writing code. Produces a persistent plan artifact that survives compaction and defines the verification contract /verify later checks. Pass the task description as the argument; add --codex to have an independent reviewer (Codex by default, the same one /critical-review uses) adversarially review the spec before you build.
-argument-hint: "[--codex] [what you want built / changed]"
+description: Front-load a task with a short, cited design spec and get approval BEFORE writing code. Produces a persistent plan artifact that survives compaction and defines the verification contract /verify later checks. Pass the task description as the argument; add --codex to have an independent reviewer (Codex by default, the same one /critical-review uses) adversarially review the spec before you build; --model <name> picks its model (sol = cheaper Codex model).
+argument-hint: "[--codex [--model <name>]] [what you want built / changed]"
 effort: xhigh
 ---
 
@@ -16,7 +16,9 @@ The task is `$ARGUMENTS`. If empty, ask the user what they want to build in one 
 
 **Flag:** if `$ARGUMENTS` contains `--codex`, strip it out (the rest is the task) and set
 `CODEX_REVIEW=true` — this runs Phase 2.5 below, which needs a reviewer CLI and says
-`PLAN NOT REVIEWED` without one. Everything else is unchanged.
+`PLAN NOT REVIEWED` without one. Everything else is unchanged. `--model <name>` (strip it and its
+value too) sets the reviewer model for that run: codex short names `astra` = gpt-6.3-astra (default)
+and `sol` = gpt-6.2-sol (cheaper), anything else is a model id.
 
 ## Phase 1: Scope & research (read-only)
 
@@ -117,14 +119,15 @@ cites, never write them: codex runs in its read-only sandbox, claude with Read/G
 gemini with no tools at all; a custom command is your own and runs as you. It answers in plain
 text. Treat it as a second opinion, not a verdict.
 
-Put the spec path into `PLAN_FILE` as a single-quoted shell string (write a `'` inside the path as
-`'\''`), then run the block **with `run_in_background: true`** and act on
+Put the spec path into `PLAN_FILE` and the `--model` value (if any) into `MODEL_ARG`, each as a
+single-quoted shell string (write a `'` inside as `'\''`), then run the block **with `run_in_background: true`** and act on
 its completion notice: a review at high effort takes minutes, longer than a foreground call is
 allowed to run. If the run is stopped before it finishes, that is `PLAN NOT REVIEWED (interrupted)`.
 
 ```bash
 bash <<'PLANREVIEW'
 PLAN_FILE='<spec path from Phase 2>'
+MODEL_ARG=''   # the --model value; stays empty without one
 RB="${CLAUDE_PLUGIN_ROOT}/scripts/review-backend.sh"
 [ -f "$RB" ] || RB="${REVIEW_BACKEND:-$HOME/claude-code-guardrails/scripts/review-backend.sh}"
 if [ -z "$PLAN_FILE" ]; then
@@ -137,7 +140,7 @@ if [ ! -f "$RB" ]; then
 fi
 OUT=$(mktemp); ERR=$(mktemp)
 trap 'rm -f "$OUT" "$ERR"' EXIT
-bash "$RB" --spec "$PLAN_FILE" > "$OUT" 2> "$ERR"
+bash "$RB" --spec "$PLAN_FILE" ${MODEL_ARG:+--model "$MODEL_ARG"} > "$OUT" 2> "$ERR"
 RC=$?
 if [ "$RC" -eq 0 ] && grep -q '[^[:space:]]' "$OUT"; then
   echo "PLAN REVIEWED ($(sed -n 's/^review-backend: //p' "$ERR" | head -n 1)):"

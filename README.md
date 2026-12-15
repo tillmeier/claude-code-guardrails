@@ -144,10 +144,10 @@ Notes:
 
 | Command | Does |
 |---|---|
-| `/plan` | Short cited spec + verification plan before code; approval gate. `--codex` adds an external review of the spec by the same reviewer `/critical-review` uses (Codex by default); without one it prints `PLAN NOT REVIEWED` and continues |
+| `/plan` | Short cited spec + verification plan before code; approval gate. `--codex` adds an external review of the spec by the same reviewer `/critical-review` uses (Codex by default; `--model` as there); without one it prints `PLAN NOT REVIEWED` and continues |
 | `/implement` | Executes an agreed plan in small steps, verifies each, asks instead of guessing, halts on surprises |
 | `/verify` | Ship gate: drives the changed flow for real and emits PASS/FAIL/SKIP with evidence. `--ui` iterates over screenshots per breakpoint (needs a browser MCP, degrades without) |
-| `/critical-review` | Exit gate: an independent reviewer sees this session's diff (not the brief), you judge each finding against the code, approve the fixes once in plan mode. `--review-only` for findings in chat, `--adversarial` for the deeper prompt-mode pass, `--base`/`--since`/`--feature`/`--final` for wider scopes. Stops with a clear message when no reviewer is available — it never reviews its own work instead |
+| `/critical-review` | Exit gate: an independent reviewer sees this session's diff (not the brief), you judge each finding against the code, approve the fixes once in plan mode. `--review-only` for findings in chat, `--adversarial` for the deeper prompt-mode pass, `--model sol` for the cheaper Codex model, `--base`/`--since`/`--feature`/`--final` for wider scopes. Stops with a clear message when no reviewer is available — it never reviews its own work instead |
 | `/crosscheck` | Read-only audit of recent unverified work: locate the evidence, verify before asserting, "ran" ≠ "worked" |
 | `/save-learnings-to-docs` | Routes session learnings to the cheapest doc tier (hook → path-scoped rule → doc → skill → local → memory → CLAUDE.md last) and reconciles related docs |
 | `/cleanup-docs` | Doc audit: measure → verify → cut; token-greps every fact before removing text; reports in bytes |
@@ -190,7 +190,9 @@ refuses with exit 3 and the list of what it checked when nothing is usable. A ba
 explicitly but that is unavailable is also exit 3 — never a silent substitute. Models are pinned in
 `review-backend.conf` (copy `scripts/review-backend.conf.example` to `~/.claude/review-backend.conf`;
 the real file is gitignored): a vendor default can be deprecated or unavailable on your account
-without warning. The codex reasoning effort is pinned the same way (`CODEX_REVIEW_EFFORT`, default
+without warning. The codex default is the flagship `gpt-6.3-astra`; `--model <name>` picks another model
+for one run (codex short names `astra`, `sol` = the cheaper gpt-6.2-sol). A model your ChatGPT plan
+refuses fails the run (exit 4) with that way out named. The codex reasoning effort is pinned the same way (`CODEX_REVIEW_EFFORT`, default
 `high`): the built-in reviewer takes no effort flag and the flagship's own default is low.
 Prompt-mode output follows `scripts/review-findings.schema.json`; a spec review is plain text.
 
@@ -238,7 +240,7 @@ exit 2 on findings; `--dry-run` shows what would transfer.
 ## Tests
 
 ```bash
-bats tests/        # 225 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
+bats tests/        # 228 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run

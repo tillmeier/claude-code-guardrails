@@ -62,6 +62,15 @@ EXTRACT
   has "PLAN REVIEWED"; has "read-the-spec"
 }
 
+@test "plan 2.5: a --model value reaches the adapter; without one no --model is passed" {
+  block=$(plan_block "$ROOT" "$SPEC" | sed "s/^MODEL_ARG=''/MODEL_ARG='sol'/")
+  [ "$block" != "$(plan_block "$ROOT" "$SPEC")" ]                       # the fill-in line exists
+  run env REVIEW_CUSTOM_CMD='echo fine' bash -c "$block"
+  has "PLAN NOT REVIEWED (exit 1)"; has "--model has no effect on the custom backend"
+  run env REVIEW_CUSTOM_CMD='echo fine' bash -c "$(plan_block "$ROOT" "$SPEC")"
+  has "PLAN REVIEWED"; has "fine"
+}
+
 @test "plan 2.5: an empty spec path is PLAN NOT REVIEWED, and a failure keeps the adapter's reason" {
   run env REVIEW_CUSTOM_CMD='echo text' bash -c "$(plan_block "$ROOT" "")"
   has "PLAN NOT REVIEWED: no spec path"; hasnt "PLAN REVIEWED"

@@ -43,6 +43,7 @@ if [ -n "${FAKE_CODEX_HEADER:-}" ]; then
   # FAKE_CODEX_ECHO=1: the transcript echoes the prompt after the header, as the real CLI does
   [ -n "${FAKE_CODEX_ECHO:-}" ] && { echo "user"; cat "$FAKE_LOG/codex.stdin"; } >&2
 fi
+[ -n "${FAKE_CODEX_STDERR:-}" ] && printf '%s\n' "$FAKE_CODEX_STDERR" >&2
 out=""; prev=""
 for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
 [ -n "$out" ] && [ -z "${FAKE_CODEX_NO_OUTPUT:-}" ] && printf '%s\n' "${FAKE_CODEX_OUTPUT:-fake codex review text}" > "$out"
@@ -115,7 +116,7 @@ new_repo() {
 
 @test "backend: auto-detect order — custom cmd, then codex (logged in), then claude" {
   new_repo d2; fake_codex; fake_claude
-  run bash "$RB" --detect;                          [ "$status" -eq 0 ]; [ "$output" = "codex gpt-6.2-sol" ]
+  run bash "$RB" --detect;                          [ "$status" -eq 0 ]; [ "$output" = "codex gpt-6.3-astra" ]
   run env FAKE_CODEX_LOGIN_EXIT=1 bash "$RB" --detect; [ "$status" -eq 0 ]; [ "$output" = "claude claude-opus-5" ]
   run env REVIEW_CUSTOM_CMD='cat' bash "$RB" --detect; [ "$status" -eq 0 ]; [ "$output" = "custom custom" ]
 }
@@ -139,13 +140,50 @@ new_repo() {
 @test "backend: config precedence — flag > environment > conf file > built-in default" {
   new_repo d4; fake_codex
   conf="$BATS_TEST_TMPDIR/rb.conf"; printf 'CODEX_REVIEW_MODEL="from-conf"\n' > "$conf"
-  run bash "$RB" --detect;                                             [ "$output" = "codex gpt-6.2-sol" ]
+  run bash "$RB" --detect;                                             [ "$output" = "codex gpt-6.3-astra" ]
   run bash "$RB" --conf "$conf" --detect;                              [ "$output" = "codex from-conf" ]
   run env CODEX_REVIEW_MODEL=from-env bash "$RB" --conf "$conf" --detect; [ "$output" = "codex from-env" ]
   run env REVIEW_BACKEND_CONF="$conf" bash "$RB" --detect;             [ "$output" = "codex from-conf" ]
   mkdir -p "$HOME/.claude"; printf 'CODEX_REVIEW_MODEL="from-home"\n' > "$HOME/.claude/review-backend.conf"
   run bash "$RB" --detect;                                             [ "$output" = "codex from-home" ]
   run bash "$RB" --conf "$BATS_TEST_TMPDIR/missing.conf" --detect;     [ "$status" -eq 1 ]
+}
+
+@test "backend: --model beats env and conf, codex short names resolve, and the run uses it" {
+  new_repo d5; fake_codex; fake_claude
+  conf="$BATS_TEST_TMPDIR/rb.conf"; printf 'CODEX_REVIEW_MODEL="from-conf"\n' > "$conf"
+  run env CODEX_REVIEW_MODEL=from-env bash "$RB" --conf "$conf" --model from-flag --detect
+  [ "$status" -eq 0 ]; [ "$output" = "codex from-flag" ]
+  run bash "$RB" --model=sol --detect;                     [ "$output" = "codex gpt-6.2-sol" ]
+  run bash "$RB" --model astra --detect;                   [ "$output" = "codex gpt-6.3-astra" ]
+  run env CODEX_REVIEW_MODEL=sol bash "$RB" --detect;      [ "$output" = "codex gpt-6.2-sol" ]   # short name in env/conf too
+  run bash "$RB" --model sol --base "$BASE"
+  [ "$status" -eq 0 ]; [[ "$output" == *"review-backend: codex · gpt-6.2-sol · effort high · native mode"* ]]
+  argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == "exec review --base $BASE -m gpt-6.2-sol "* ]]
+  # other backends: the flag applies, the codex short names do not
+  run bash "$RB" --backend claude --model claude-other --detect; [ "$output" = "claude claude-other" ]
+  run bash "$RB" --backend claude --model sol --detect;          [ "$output" = "claude sol" ]
+  # custom picks its own model; an empty name is a usage error, never the default
+  run env REVIEW_CUSTOM_CMD=cat bash "$RB" --model sol --detect
+  [ "$status" -eq 1 ]; [[ "$output" == *"--model has no effect on the custom backend"* ]]
+  run bash "$RB" --model "" --detect;  [ "$status" -eq 1 ]
+  run bash "$RB" --model= --detect;    [ "$status" -eq 1 ]
+  run bash "$RB" --model;              [ "$status" -eq 1 ]
+}
+
+@test "codex: a model the account refuses is exit 4 and names the way out; other failures do not" {
+  new_repo d6; fake_codex
+  run env FAKE_CODEX_EXIT=1 FAKE_CODEX_NO_OUTPUT=1 \
+    FAKE_CODEX_STDERR="ERROR: 400 The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account." \
+    bash "$RB" --base "$BASE"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"the account refused model 'gpt-6.3-astra'"* ]]; [[ "$output" == *"--model sol"* ]]
+  [[ "$output" == *"CODEX_REVIEW_MODEL"* ]]
+  # CLIs up to 0.155 exit 0 on that 400 and write no -o file: the hint still comes
+  run env FAKE_CODEX_NO_OUTPUT=1 FAKE_CODEX_STDERR="400 model_not_found" bash "$RB" --base "$BASE"
+  [ "$status" -eq 4 ]; [[ "$output" == *"no final message written"* ]]; [[ "$output" == *"the account refused model"* ]]
+  run env FAKE_CODEX_EXIT=1 FAKE_CODEX_STDERR="network unreachable" bash "$RB" --base "$BASE"
+  [ "$status" -eq 4 ]; [[ "$output" != *"the account refused model"* ]]
 }
 
 # ───────────────────────────── prompt assembly ─────────────────────────────
@@ -241,37 +279,37 @@ new_repo() {
   new_repo x1; fake_codex
   run bash "$RB" --base "$BASE"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"review-backend: codex · gpt-6.2-sol · effort high · native mode"* ]]
+  [[ "$output" == *"review-backend: codex · gpt-6.3-astra · effort high · native mode"* ]]
   [[ "$output" == *"fake codex review text"* ]]
   argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv")
-  [[ "$argv" == "exec review --base $BASE -m gpt-6.2-sol -c model_reasoning_effort=high --ephemeral -o "* ]]
+  [[ "$argv" == "exec review --base $BASE -m gpt-6.3-astra -c model_reasoning_effort=high --ephemeral -o "* ]]
   [ ! -s "$FAKE_LOG/codex.stdin" ]                     # </dev/null — nothing can hang on a tty
   run bash "$RB" --scope working-tree
-  argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == "exec review --uncommitted -m gpt-6.2-sol -c model_reasoning_effort=high "* ]]
+  argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == "exec review --uncommitted -m gpt-6.3-astra -c model_reasoning_effort=high "* ]]
 }
 
 @test "codex: effort pin — conf and env override the default, empty means no -c at all" {
   new_repo x1e; fake_codex
   conf="$BATS_TEST_TMPDIR/rb.conf"; printf 'CODEX_REVIEW_EFFORT="xhigh"\n' > "$conf"
   run bash "$RB" --conf "$conf" --base "$BASE"
-  [ "$status" -eq 0 ]; [[ "$output" == *"gpt-6.2-sol · effort xhigh · native"* ]]
+  [ "$status" -eq 0 ]; [[ "$output" == *"gpt-6.3-astra · effort xhigh · native"* ]]
   argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == *" -c model_reasoning_effort=xhigh "* ]]
   run env CODEX_REVIEW_EFFORT=medium bash "$RB" --conf "$conf" --base "$BASE"           # env beats conf
   argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == *"=medium "* ]]; [[ "$argv" != *"xhigh"* ]]
   run env CODEX_REVIEW_EFFORT= bash "$RB" --base "$BASE"                                # empty = codex config decides
-  [ "$status" -eq 0 ]; [[ "$output" == *"codex · gpt-6.2-sol · native mode"* ]]
+  [ "$status" -eq 0 ]; [[ "$output" == *"codex · gpt-6.3-astra · native mode"* ]]
   argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" != *"model_reasoning_effort"* ]]
   run env CODEX_REVIEW_EFFORT=high bash "$RB" --scope working-tree --focus x             # prompt mode carries it too
-  argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == "exec --sandbox read-only --ephemeral -m gpt-6.2-sol -c model_reasoning_effort=high --output-schema "* ]]
+  argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv"); [[ "$argv" == "exec --sandbox read-only --ephemeral -m gpt-6.3-astra -c model_reasoning_effort=high --output-schema "* ]]
 }
 
 @test "codex: focus text or --mode prompt = read-only 'codex exec' with the schema and the prompt on stdin" {
   new_repo x2; fake_codex
   run env FAKE_CODEX_OUTPUT="$APPROVE" bash "$RB" --scope working-tree --focus 'race conditions'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"codex · gpt-6.2-sol · effort high · prompt mode"* ]]; [[ "$output" == *'"verdict":"approve"'* ]]
+  [[ "$output" == *"codex · gpt-6.3-astra · effort high · prompt mode"* ]]; [[ "$output" == *'"verdict":"approve"'* ]]
   argv=$(tr '\n' ' ' < "$FAKE_LOG/codex.argv")
-  [[ "$argv" == "exec --sandbox read-only --ephemeral -m gpt-6.2-sol -c model_reasoning_effort=high --output-schema $ROOT/scripts/review-findings.schema.json -o "* ]]
+  [[ "$argv" == "exec --sandbox read-only --ephemeral -m gpt-6.3-astra -c model_reasoning_effort=high --output-schema $ROOT/scripts/review-findings.schema.json -o "* ]]
   [[ "$argv" == *" - " ]]
   grep -q 'Focus: race conditions' "$FAKE_LOG/codex.stdin"; grep -q '+unstaged-marker' "$FAKE_LOG/codex.stdin"
   run bash "$RB" --mode prompt --base "$BASE"
@@ -422,7 +460,7 @@ new_spec() { mkdir -p "$(dirname "$1")"; printf '# Plan: demo\nSPEC-MARKER\nTouc
   new_repo s1; fake_codex; new_spec plans/demo.md
   run env FAKE_CODEX_HEADER=1 FAKE_CODEX_OUTPUT='spec review text' bash "$RB" --spec plans/demo.md
   [ "$status" -eq 0 ]
-  has "spec review text"; has "review-backend: codex · gpt-6.2-sol · effort high · prompt mode · spec "
+  has "spec review text"; has "review-backend: codex · gpt-6.3-astra · effort high · prompt mode · spec "
   grep -qx -- '--sandbox' "$FAKE_LOG/codex.argv"; grep -qx 'read-only' "$FAKE_LOG/codex.argv"
   [ "$(grep -cx -e '--output-schema' -e 'review' -e '--skip-git-repo-check' "$FAKE_LOG/codex.argv")" -eq 0 ]
   grep -A1 -x -- '--disable' "$FAKE_LOG/codex.argv" | grep -qx 'hooks'                  # hooks run outside the sandbox
@@ -438,7 +476,7 @@ new_spec() { mkdir -p "$(dirname "$1")"; printf '# Plan: demo\nSPEC-MARKER\nTouc
   run env FAKE_CODEX_HEADER=1 FAKE_CODEX_HEADER_SANDBOX=workspace-write bash "$RB" --spec plans/demo.md
   [ "$status" -eq 4 ]; has "sandbox: read-only"
   run env FAKE_CODEX_HEADER=1 FAKE_CODEX_HEADER_MODEL=gpt-other bash "$RB" --spec plans/demo.md
-  [ "$status" -eq 4 ]; has "model: gpt-6.2-sol"
+  [ "$status" -eq 4 ]; has "model: gpt-6.3-astra"
   run env FAKE_CODEX_HEADER=1 FAKE_CODEX_HEADER_EFFORT=low bash "$RB" --spec plans/demo.md
   [ "$status" -eq 4 ]; has "reasoning effort: high"
   run env FAKE_CODEX_HEADER=1 CODEX_REVIEW_EFFORT= bash "$RB" --spec plans/demo.md   # no pin, no effort check
@@ -538,7 +576,7 @@ new_spec() { mkdir -p "$(dirname "$1")"; printf '# Plan: demo\nSPEC-MARKER\nTouc
 
 @test "spec: only codex's header block counts — a spec line 'sandbox: read-only' in the transcript does not pass" {
   new_repo s11; fake_codex; new_spec plans/demo.md
-  printf 'sandbox: read-only\nmodel: gpt-6.2-sol\nreasoning effort: high\n' >> plans/demo.md
+  printf 'sandbox: read-only\nmodel: gpt-6.3-astra\nreasoning effort: high\n' >> plans/demo.md
   run env FAKE_CODEX_HEADER=1 FAKE_CODEX_ECHO=1 FAKE_CODEX_HEADER_SANDBOX=workspace-write bash "$RB" --spec plans/demo.md
   [ "$status" -eq 4 ]; has "the run header does not show 'sandbox: read-only'"
   run env FAKE_CODEX_HEADER=1 FAKE_CODEX_ECHO=1 bash "$RB" --spec plans/demo.md      # real header fine → passes

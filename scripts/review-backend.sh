@@ -41,7 +41,7 @@ SCHEMA_FILE="$SCRIPT_DIR/review-findings.schema.json"
 MAX_UNTRACKED_BYTES=200000
 
 # ── built-in defaults ─────────────────────────────────────────────────────────────────────────────
-DEFAULT_CODEX_MODEL="gpt-6.2-sol"   # needs codex CLI 0.170 (tested 0.170.0; 0.163 does not know it)
+DEFAULT_CODEX_MODEL="gpt-6.3-astra" # flagship; needs codex CLI 0.170 (tested 0.170.0). Aliases: astra, sol (below)
 DEFAULT_CODEX_EFFORT="high"   # `codex exec review` has no --effort flag; without a pin the model's own default applies
 DEFAULT_CLAUDE_MODEL="claude-opus-5"
 DEFAULT_CLAUDE_MAX_TURNS=30
@@ -52,7 +52,7 @@ usage() {
   cat <<USAGE
 Usage: $(basename "$0") [--detect] [--backend codex|claude|gemini|custom] [--mode auto|native|prompt]
                          [--scope working-tree | --base <ref> | --spec <file>] [--focus <text>]
-                         [--conf <file>] [--print-prompt] [--verbose]
+                         [--model <name>] [--conf <file>] [--print-prompt] [--verbose]
 
   --detect          Print "<backend> <model>" and exit 0, or exit 3 with what was checked. Runs nothing.
   --backend <name>  Force a backend (overrides REVIEWER). Unavailable → exit 3, never a substitute.
@@ -63,6 +63,8 @@ Usage: $(basename "$0") [--detect] [--backend codex|claude|gemini|custom] [--mod
   --spec <file>     Review a design spec (a regular file, at most 200000 bytes) instead of code; the
                     reviewer may read the files it cites. Plain-text answer. Not with --scope/--base/--detect.
   --focus <text>    Steer the reviewer; forces prompt mode.
+  --model <name>    Model for this run, for whichever backend runs (beats CODEX_/CLAUDE_/GEMINI_REVIEW_MODEL).
+                    Codex aliases: astra = gpt-6.3-astra (default), sol = gpt-6.2-sol (cheaper).
   --conf <file>     Config file (default: \$REVIEW_BACKEND_CONF, ~/.claude/review-backend.conf,
                     then review-backend.conf next to this script). See review-backend.conf.example.
   --print-prompt    Print the assembled prompt-mode prompt and exit 0 without calling any backend.
@@ -74,7 +76,7 @@ die_usage() { echo "review-backend: $*" >&2; usage >&2; exit 1; }
 
 # ── flags ─────────────────────────────────────────────────────────────────────────────────────────
 DETECT=0; PRINT_PROMPT=0; VERBOSE=0
-FLAG_BACKEND=""; MODE="auto"; SCOPE=""; BASE_REF=""; FOCUS=""; CONF=""; SPEC=""; SPEC_ABS=""
+FLAG_BACKEND=""; FLAG_MODEL=""; MODE="auto"; SCOPE=""; BASE_REF=""; FOCUS=""; CONF=""; SPEC=""; SPEC_ABS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --detect)        DETECT=1; shift ;;
@@ -93,6 +95,8 @@ while [ $# -gt 0 ]; do
     --spec=*)        SPEC="${1#--spec=}"; [ -n "$SPEC" ] || die_usage "--spec needs a file"; shift ;;
     --focus)         [ $# -ge 2 ] || die_usage "--focus needs a value"; FOCUS="$2"; shift 2 ;;
     --focus=*)       FOCUS="${1#--focus=}"; shift ;;
+    --model)         [ $# -ge 2 ] && [ -n "$2" ] || die_usage "--model needs a name"; FLAG_MODEL="$2"; shift 2 ;;
+    --model=*)       FLAG_MODEL="${1#--model=}"; [ -n "$FLAG_MODEL" ] || die_usage "--model needs a name"; shift ;;
     --conf)          [ $# -ge 2 ] || die_usage "--conf needs a value"; CONF="$2"; shift 2 ;;
     --conf=*)        CONF="${1#--conf=}"; shift ;;
     -h|--help)       usage; exit 0 ;;
@@ -215,6 +219,14 @@ resolve_backend() {
 
 BACKEND=""; MODEL=""
 resolve_backend
+if [ -n "$FLAG_MODEL" ]; then
+  [ "$BACKEND" != custom ] || { echo "review-backend: --model has no effect on the custom backend (REVIEW_CUSTOM_CMD picks its own model)" >&2; exit 1; }
+  MODEL="$FLAG_MODEL"
+fi
+# Short names for the two codex models worth choosing between; anything else is passed as given.
+if [ "$BACKEND" = codex ]; then
+  case "$MODEL" in astra) MODEL="gpt-6.3-astra" ;; sol) MODEL="gpt-6.2-sol" ;; esac
+fi
 if [ $DETECT -eq 1 ]; then echo "$BACKEND $MODEL"; exit 0; fi
 
 # ── scope ─────────────────────────────────────────────────────────────────────────────────────────
@@ -412,6 +424,10 @@ run_backend() {
 fail_backend() {  # $1 = message; prints the backend log tail, exits 4
   echo "review-backend: ${BACKEND} failed — $1" >&2
   if [ -s "$LOG_FILE" ]; then echo "── ${BACKEND} output (last 40 lines) ──" >&2; tail -n 40 "$LOG_FILE" >&2; fi
+  # Not every account may use every model (a ChatGPT plan refuses some): name the way out.
+  if [ "$BACKEND" = codex ] && grep -qiE 'not supported when using Codex|model_not_found|model is not supported' "$LOG_FILE" 2>/dev/null; then
+    echo "review-backend: the account refused model '$MODEL' — pick another for this run with --model (e.g. --model sol = gpt-6.2-sol) or for good with CODEX_REVIEW_MODEL in review-backend.conf" >&2
+  fi
   exit 4
 }
 

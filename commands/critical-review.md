@@ -1,7 +1,7 @@
 ---
 name: critical-review
-description: Exit-gate review of this session's changes by a reviewer that never sees the task brief — Codex, Claude or your own command via scripts/review-backend.sh. Findings → plan mode with proposed fixes (one approve/deny), or --review-only for findings in chat. --adversarial forces the deeper prompt-mode pass. Refuses to fake a review when no reviewer is available.
-argument-hint: "[--review-only] [--adversarial] [--no-brief] [--show-brief] [--brief-file <path>] [--final <topic> | --feature <topic>] [--since <ref-or-date>] [--base <ref>] [--session] [--working-tree] [focus ...]"
+description: Exit-gate review of this session's changes by a reviewer that never sees the task brief — Codex, Claude or your own command via scripts/review-backend.sh. Findings → plan mode with proposed fixes (one approve/deny), or --review-only for findings in chat. --adversarial forces the deeper prompt-mode pass, --model picks the reviewer model for this run (sol = cheaper Codex model). Refuses to fake a review when no reviewer is available.
+argument-hint: "[--review-only] [--adversarial] [--model <name>] [--no-brief] [--show-brief] [--brief-file <path>] [--final <topic> | --feature <topic>] [--since <ref-or-date>] [--base <ref>] [--session] [--working-tree] [focus ...]"
 allowed-tools: Read, Glob, Grep, Edit, Write, Bash(bash:*), Bash(git:*), Bash(python3:*), Bash(cat:*), Bash(echo:*), Bash(printf:*), Bash(awk:*), Bash(cut:*), Bash(sort:*), Bash(head:*), Bash(tail:*), Bash(wc:*), Bash(tr:*), Bash(find:*), Bash(ls:*), Bash(mkdir:*), Bash(cp:*), Bash(test:*)
 ---
 
@@ -63,6 +63,9 @@ Before anything else (no brief, no scope work), ask the backend script:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-backend.sh" --detect
 ```
 
+If the raw arguments (Phase 1) contain `--model <name>`, add `--model "<name>"` to this call and to
+every review call in Phase 2, so the detected model is the one that runs.
+
 `${CLAUDE_PLUGIN_ROOT}` is filled in for plugin installs. If it is empty (installed by hand), the
 script is at `${REVIEW_BACKEND:-$HOME/claude-code-guardrails/scripts/review-backend.sh}`; if that
 file does not exist either, tell the user to export `REVIEW_BACKEND=<checkout>/scripts/review-backend.sh`
@@ -83,6 +86,8 @@ Raw arguments: `$ARGUMENTS`
 
 - `--review-only` → set `REVIEW_ONLY`, remove (skips plan mode; chat-only output)
 - `--adversarial` → set `ADVERSARIAL`, remove (forces prompt mode)
+- `--model <name>` → consume next arg as `MODEL_ARG`, remove both (passed to every script call; codex
+  short names `astra` = gpt-6.3-astra, the default, and `sol` = gpt-6.2-sol, cheaper; else a model id)
 - `--no-brief` → set `NO_BRIEF`, remove (skips Phase 1.5; Phase 4a runs without the brief cross-check)
 - `--show-brief` → set `SHOW_BRIEF`, remove (Phase 1.5 generates the brief, prints it, exits — no review)
 - `--brief-file <path>` → consume next arg as `USER_BRIEF_FILE`, remove both (Phase 1.5 uses this file)
@@ -430,7 +435,7 @@ scrutiny ("look hard at the locking"); intent steers away from it.
   `scope-delta.sh`, this is Case B — skip the working-tree run (a `LIKELY` path keeps it).
 
 **Invocation** (`RB` = the script path from Phase 0; `REVIEW_MODE` from Step 4a; add
-`--focus "<FOCUS_TEXT>"` only when there is focus text):
+`--focus "<FOCUS_TEXT>"` only when there is focus text, `--model "<MODEL_ARG>"` only when it is set):
 
 ```bash
 RESULT="${TMPDIR:-/tmp}/claude-review-result-${CLAUDE_SESSION_ID}.txt"
@@ -845,6 +850,7 @@ No separate summary block — Phase 4c / Phase 5 already said everything.
 - `/critical-review --review-only` — findings in chat, no plan mode, no auto-fix.
 - `/critical-review --adversarial` — deeper prompt-mode pass that actively tries to break the change → plan mode.
 - `/critical-review --adversarial --review-only` — deeper pass, findings only.
+- `/critical-review --model sol` — the cheaper Codex model for a light change (default: gpt-6.3-astra).
 - `/critical-review performance` — focus text forces prompt mode, weighted toward performance.
 - `/critical-review --adversarial --base main security` — since `main`, focused on security.
 - `/critical-review --session` — everything since Claude Code started (all conversations in it).
