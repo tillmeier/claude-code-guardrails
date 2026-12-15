@@ -243,7 +243,7 @@ exit 2 on findings; `--dry-run` shows what would transfer.
 ## Tests
 
 ```bash
-bats tests/        # 238 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
+bats tests/        # 239 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run

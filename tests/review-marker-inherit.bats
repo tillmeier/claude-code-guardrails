@@ -163,3 +163,34 @@ get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
   [ "$(cat "$M/claude-session-last-review-commit-kid")" = "$first" ]
   cmp "$M/claude-session-start-dirty-kid" "$M/claude-session-start-dirty-par"
 }
+
+# The Phase 1 shell block of commands/verify.md, with the harness substitutions applied.
+verify_block() {
+  awk '/^## Phase 1/{p=1} p&&/^```bash$/{b=1;next} b&&/^```$/{exit} b' "$ROOT/commands/verify.md" \
+    | sed -e "s#\${CLAUDE_PLUGIN_ROOT}#$PLUGIN#g" -e "s#\${CLAUDE_SESSION_ID}#$1#g"
+}
+
+@test "verify scope: a fork sees the commit from before the fork; a plain session is unchanged" {
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+  PLUGIN="${INHERIT_PLUGIN_ROOT:-$ROOT}"
+  R="$BATS_TEST_TMPDIR/repo"; git init -q "$R"; cd "$R"
+  echo a > f; git add f; git commit -qm one; first=$(git rev-parse HEAD)
+  printf '{"session_id":"par","cwd":"%s","source":"startup"}' "$R" | TMPDIR="$M" bash "$ROOT/hooks/session-start.sh"
+  python3 -c 'import os, sys, time; t = time.time() - 3600; os.utime(sys.argv[1], (t, t))' "$M/claude-session-start-commit-par"
+  echo b > g; git add g; git commit -qm before-fork
+  printf '{"session_id":"kid","cwd":"%s","source":"resume"}' "$R" | TMPDIR="$M" bash "$ROOT/hooks/session-start.sh"
+  transcript kid par "$(date +%s)"
+  verify_block kid > "$BATS_TEST_TMPDIR/v.sh"
+  grep -q review-marker-inherit.py "$BATS_TEST_TMPDIR/v.sh"
+  # the env var holds the fork's own later start, as the hook exported it
+  run env TMPDIR="$M" CLAUDE_SESSION_START_COMMIT="$(git rev-parse HEAD)" bash "$BATS_TEST_TMPDIR/v.sh"
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q "^Scope: session start $first"
+  printf '%s\n' "$output" | grep -q '^ g | 1 +$'
+  # a session that is not a fork keeps its own start
+  printf '{"session_id":"solo","cwd":"%s","source":"startup"}' "$R" | TMPDIR="$M" bash "$ROOT/hooks/session-start.sh"
+  verify_block solo > "$BATS_TEST_TMPDIR/s.sh"
+  run env TMPDIR="$M" bash "$BATS_TEST_TMPDIR/s.sh"
+  printf '%s\n' "$output" | grep -q "^Scope: session start $(git rev-parse HEAD)"
+}

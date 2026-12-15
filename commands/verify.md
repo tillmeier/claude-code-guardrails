@@ -20,10 +20,19 @@ Reuse the base commit this plugin's `SessionStart` hook recorded when the sessio
 (`hooks/session-start.sh` writes a marker file keyed by session id, and exports
 `CLAUDE_SESSION_START_COMMIT` where the harness supports env-file exports).
 
+A forked session (`claude --resume <id> --fork-session`, or a session moved to another account) has
+a new session id: the script below takes over the parent's start marker first, else everything
+committed before the fork drops out of the scope. Silent when this is not a fork; skipped when the
+plugin root is empty (installed by hand). The marker FILE is read before the env var, because after a
+fork only the file holds the inherited start.
+
 ```bash
+INHERIT="${CLAUDE_PLUGIN_ROOT}/scripts/review-marker-inherit.py"
+[ -f "$INHERIT" ] && python3 "$INHERIT" "${CLAUDE_SESSION_ID}"
 MARK="${TMPDIR:-/tmp}/claude-session-start-commit-${CLAUDE_SESSION_ID}"
-BASE="${CLAUDE_SESSION_START_COMMIT:-}"
-[ -z "$BASE" ] && [ -f "$MARK" ] && BASE=$(cat "$MARK")
+BASE=""
+[ -f "$MARK" ] && BASE=$(cat "$MARK")
+[ -z "$BASE" ] && BASE="${CLAUDE_SESSION_START_COMMIT:-}"
 if [ -n "$BASE" ] && git cat-file -e "$BASE" 2>/dev/null; then
   echo "Scope: session start ${BASE} → working tree"
   git diff --stat "$BASE" -- . ; git status --short
