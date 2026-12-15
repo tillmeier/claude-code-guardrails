@@ -1,0 +1,165 @@
+#!/usr/bin/env bats
+# Tests for scripts/review-marker-inherit.py: a forked session takes over the /critical-review
+# session files of the session it was forked from. Run from the repo root: bats tests/
+
+T0=1797000000
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  INHERIT="${INHERIT_SCRIPT:-$ROOT/scripts/review-marker-inherit.py}"
+  M="$BATS_TEST_TMPDIR/markers"; P="$BATS_TEST_TMPDIR/projects"
+  mkdir -p "$M" "$P/proj"
+  export REVIEW_MARKER_DIR="$M" REVIEW_PROJECTS_DIR="$P"
+}
+
+# transcript <sid> [<parent> [<epoch of the last copied record> [nostamp]]]
+# Two records copied from <parent>, a non-JSON line, and a message that merely contains the word.
+transcript() {
+  python3 - "$P/proj/$1.jsonl" "$1" "${2:-}" "${3:-$((T0 + 100))}" "${4:-}" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+out, sid, parent, copied, nostamp = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+recs = [{"type": "session-owner", "sessionId": sid}]
+if parent:
+    for t in (copied - 50, copied):
+        r = {"type": "user", "sessionId": sid, "forkedFrom": {"sessionId": parent, "messageUuid": "x"}}
+        if not nostamp:
+            r["timestamp"] = datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")
+        recs.append(r)
+recs.append({"type": "user", "sessionId": sid, "text": 'the word "forkedFrom" in a message',
+             "timestamp": "2030-01-01T00:00:00Z"})
+open(out, "w").write("not json\n" + "".join(json.dumps(r) + "\n" for r in recs))
+PY
+}
+
+# mark <kind> <sid> <epoch> <content> [nopair]: commit (+ dirty + blobs) files with that mtime
+mark() {
+  local part parts="commit dirty blobs" f
+  [ "${5:-}" = nopair ] && parts=commit
+  for part in $parts; do
+    f="$M/claude-session-$1-$part-$2"
+    printf '%s' "$4-$part" > "$f"
+    python3 -c 'import os, sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$f" "$3"
+  done
+}
+
+get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
+
+@test "inherit: a fork gets both complete sets; a second run changes nothing" {
+  transcript old; transcript new old
+  mark last-review old $((T0 + 10)) R; mark start old "$T0" S
+  run python3 "$INHERIT" new
+  [ "$status" -eq 0 ]
+  for part in commit dirty blobs; do
+    [ "$(get last-review "$part" new)" = "R-$part" ]
+    [ "$(get start "$part" new)" = "S-$part" ]
+  done
+  run python3 "$INHERIT" new
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "inherit: a review the parent ran AFTER the fork is not taken, the parent's start still is" {
+  transcript new old
+  mark last-review old $((T0 + 500)) LATER; mark start old "$T0" S
+  python3 "$INHERIT" new
+  [ "$(get last-review commit new)" = ABSENT ]
+  [ "$(get start commit new)" = S-commit ]
+}
+
+@test "inherit: the fork's own last review stays; its later start is replaced by the parent's" {
+  transcript new old
+  mark last-review old $((T0 + 10)) R; mark last-review new $((T0 + 200)) OWN
+  mark start old "$T0" S; mark start new $((T0 + 150)) LATE
+  python3 "$INHERIT" new
+  [ "$(get last-review commit new)" = OWN-commit ]
+  [ "$(get start commit new)" = S-commit ]
+  [ "$(get start dirty new)" = S-dirty ]
+}
+
+@test "inherit: a parent without a dirty/blobs pair drops the fork's pair instead of mixing" {
+  transcript new old
+  mark start old "$T0" S nopair; mark start new $((T0 + 150)) LATE
+  python3 "$INHERIT" new
+  [ "$(get start commit new)" = S-commit ]
+  [ "$(get start dirty new)" = ABSENT ]
+  [ "$(get start blobs new)" = ABSENT ]
+}
+
+@test "inherit: two forks in a row bring the grandparent's markers, cut off at the FIRST fork" {
+  transcript c b $((T0 + 300)); transcript b a $((T0 + 100))
+  mark last-review a $((T0 + 50)) R; mark start a "$T0" S
+  python3 "$INHERIT" c
+  [ "$(get last-review commit c)" = R-commit ]
+  [ "$(get start commit c)" = S-commit ]
+  rm -f "$M"/claude-session-*-c
+  mark last-review a $((T0 + 200)) AFTER-B
+  python3 "$INHERIT" c
+  [ "$(get last-review commit c)" = ABSENT ]
+}
+
+@test "inherit: copied records without a timestamp inherit no last review" {
+  transcript new old $((T0 + 100)) nostamp
+  mark last-review old $((T0 + 10)) R; mark start old "$T0" S
+  python3 "$INHERIT" new
+  [ "$(get last-review commit new)" = ABSENT ]
+}
+
+@test "inherit: no fork, no transcript, a fork loop: exit 0 and nothing touched" {
+  transcript plain; mark start plain "$T0" P
+  run python3 "$INHERIT" plain
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(get start commit plain)" = P-commit ]
+  run python3 "$INHERIT" missing
+  [ "$status" -eq 0 ]
+  transcript x y; transcript y x
+  run python3 "$INHERIT" x
+  [ "$status" -eq 0 ]
+}
+
+@test "inherit: an odd own id is refused, an odd parent id is ignored" {
+  for bad in ../evil '*' .. ''; do
+    run python3 "$INHERIT" "$bad"
+    [ "$status" -eq 2 ]
+  done
+  transcript bad ../../etc/passwd
+  run python3 "$INHERIT" bad
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "inherit wiring: /critical-review calls the script and reads the start FILE before the env var" {
+  CR="$ROOT/commands/critical-review.md"
+  grep -q 'INHERIT="<dir of RB>/review-marker-inherit.py"' "$CR"
+  grep -qF '[ -f "$INHERIT" ] && python3 "$INHERIT" "${CLAUDE_SESSION_ID}"' "$CR"
+  # The env var holds the fork's own (later) start, so it must only be the fallback.
+  [ "$(grep -c '\[ -f "\$MARK" \] && [A-Z_]*=\$(cat "\$MARK")' "$CR")" -eq 2 ]
+  [ "$(grep -c '\[ -z "\$[A-Z_]*" \] && [A-Z_]*="\${CLAUDE_SESSION_START_COMMIT:-}"' "$CR")" -eq 2 ]
+}
+
+@test "inherit end to end: the real start hook's markers and the command's last-review names" {
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+  R="$BATS_TEST_TMPDIR/repo"; git init -q "$R"; cd "$R"
+  echo a > f; git add f; git commit -qm one; first=$(git rev-parse HEAD)
+  echo dirty > f
+  printf '{"session_id":"par","cwd":"%s","source":"startup"}' "$R" | TMPDIR="$M" bash "$ROOT/hooks/session-start.sh"
+  [ -s "$M/claude-session-start-commit-par" ]
+  # the names Phase 6 of the command writes, one hour before the fork
+  grep -q 'claude-session-last-review-commit-\${CLAUDE_SESSION_ID}' "$ROOT/commands/critical-review.md"
+  git rev-parse HEAD > "$M/claude-session-last-review-commit-par"
+  printf 'f\n' > "$M/claude-session-last-review-dirty-par"; : > "$M/claude-session-last-review-blobs-par"
+  for f in "$M"/claude-session-*-par; do
+    python3 -c 'import os, sys, time; t = time.time() - 3600; os.utime(sys.argv[1], (t, t))' "$f"
+  done
+  git add f; git commit -qm two
+  printf '{"session_id":"kid","cwd":"%s","source":"resume"}' "$R" | TMPDIR="$M" bash "$ROOT/hooks/session-start.sh"
+  [ "$(cat "$M/claude-session-start-commit-kid")" != "$first" ]      # the hook stamped the fork's own start
+  transcript kid par "$(date +%s)"
+  run python3 "$INHERIT" kid
+  [ "$status" -eq 0 ]
+  [ "$(cat "$M/claude-session-start-commit-kid")" = "$first" ]
+  [ "$(cat "$M/claude-session-last-review-commit-kid")" = "$first" ]
+  cmp "$M/claude-session-start-dirty-kid" "$M/claude-session-start-dirty-par"
+}

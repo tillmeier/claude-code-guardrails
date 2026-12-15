@@ -210,7 +210,10 @@ verdict per file — `FULL`, `DELTA`, `UNCHANGED` or `LIKELY` — so a failed lo
 review log as immutable events (`run`, `finding`, `decision`, `resolution`, `brief_drop`,
 `brief_drop_overruled`, joined by run id) to `~/.claude/logs/critical-review.jsonl`
 (`CLAUDE_REVIEW_LOG_DIR` overrides); `critical-review-stats.py` reads it — distinct ids, undecided
-findings reported as unresolved, never guessed.
+findings reported as unresolved, never guessed. `review-marker-inherit.py` (tested in
+`tests/review-marker-inherit.bats`) gives a forked session (`claude --resume <id> --fork-session`)
+the session files of the session it was forked from: they are keyed by session id, so without it a
+review after a fork would lose everything before the fork.
 
 A code review is deliberately given no way to receive the task brief: framing a change as intended or
 bug-free collapses a reviewer's true-positive rate (arXiv 2603.18740). `/critical-review` writes the
@@ -240,7 +243,7 @@ exit 2 on findings; `--dry-run` shows what would transfer.
 ## Tests
 
 ```bash
-bats tests/        # 228 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
+bats tests/        # 238 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run

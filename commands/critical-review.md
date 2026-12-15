@@ -53,6 +53,9 @@ Session files (all keyed by `${CLAUDE_SESSION_ID}`, written under `${TMPDIR:-/tm
 | `claude-review-brief-<sid>.md` | this command (Phase 1.5) | the conversation brief, never shown to the reviewer |
 | `claude-review-dirty-fallback-<sid>` | this command (Phase 1, only without a snapshot) | the opening gitStatus paths, the dirty list of last resort |
 
+A forked session gets the parent's `claude-session-*` sets copied to its own id
+(`scripts/review-marker-inherit.py`, Step 2).
+
 ---
 
 ## Phase 0: Is a reviewer available?
@@ -104,6 +107,20 @@ message (auto-detecting feature clusters from history is too heuristic; use `--s
 
 **Step 2: Resolve REVIEW_BASE.**
 
+First, in every mode, take over the session files of a forked session. A fork (`claude --resume <id>
+--fork-session`, or a session moved to another account) continues the conversation under a NEW
+session id, and every session file above is keyed by id: without this the fork finds no last review,
+and the start hook has stamped a start at the fork's HEAD, which hides everything before the fork.
+The script copies the parent's markers (read from `forkedFrom` in the fork's transcript), is silent
+when this session is not a fork, and never takes a review the parent ran after the fork:
+
+```bash
+INHERIT="<dir of RB>/review-marker-inherit.py"
+[ -f "$INHERIT" ] && python3 "$INHERIT" "${CLAUDE_SESSION_ID}"
+```
+
+If it reports an inherited marker, commits from before the fork count as this session's (`OWN_COMMITS`).
+
 Priority order:
 
 1. **`--base <ref>`** (explicit override): use the provided ref.
@@ -114,8 +131,9 @@ Priority order:
 
    ```bash
    MARK="${TMPDIR:-/tmp}/claude-session-start-commit-${CLAUDE_SESSION_ID}"
-   BASE="${CLAUDE_SESSION_START_COMMIT:-}"
-   [ -z "$BASE" ] && [ -f "$MARK" ] && BASE=$(cat "$MARK")
+   BASE=""
+   [ -f "$MARK" ] && BASE=$(cat "$MARK")   # the file first: after a fork only it holds the inherited start
+   [ -z "$BASE" ] && BASE="${CLAUDE_SESSION_START_COMMIT:-}"
    echo "${BASE:-HEAD}"
    ```
 
@@ -155,8 +173,9 @@ Priority order:
 
    ```bash
    MARK="${TMPDIR:-/tmp}/claude-session-start-commit-${CLAUDE_SESSION_ID}"
-   CONV_START="${CLAUDE_SESSION_START_COMMIT:-}"
-   [ -z "$CONV_START" ] && [ -f "$MARK" ] && CONV_START=$(cat "$MARK")
+   CONV_START=""
+   [ -f "$MARK" ] && CONV_START=$(cat "$MARK")   # the file first: after a fork only it holds the inherited start
+   [ -z "$CONV_START" ] && CONV_START="${CLAUDE_SESSION_START_COMMIT:-}"
    echo "${CONV_START:-}"
    ```
 
