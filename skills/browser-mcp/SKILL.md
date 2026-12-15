@@ -28,6 +28,10 @@ user's running Chrome), the setup the plugin README suggests. If yours have othe
   `--headed`, also not with `channel="chrome"`). A headed run pulls a window to the front of the
   user's screen every time it opens a page and takes the keyboard focus. The `headed-browser-guard`
   hook denies explicit headed launches; the marker `headed-ok` is for a run the user asked to watch.
+- **A question about the user's Chrome SETTINGS** (site permissions, notifications) needs no browser:
+  read the profile's `Preferences` file (JSON; macOS: `~/Library/Application Support/Google/Chrome/<Profile>/`),
+  key `profile.content_settings.exceptions.<type>`, setting 1 = allow, 2 = block. Read only: Chrome
+  rewrites the file while it runs.
 
 ## Secrets
 - **Never put a secret into a URL or anything a tool echoes.** A Basic-Auth page fails with
