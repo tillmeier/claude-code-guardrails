@@ -47,7 +47,7 @@ Session files (all keyed by `${CLAUDE_SESSION_ID}`, written under `${TMPDIR:-/tm
 | `claude-session-start-commit-<sid>` | `hooks/session-start.sh` | HEAD when the session began |
 | `claude-session-start-dirty-<sid>` | `hooks/session-start.sh` | paths already modified/untracked at session start |
 | `claude-session-start-blobs-<sid>` | `hooks/session-start.sh` | `<blob sha>TAB<path>` of each dirty file's content at session start |
-| `claude-session-last-review-commit-<sid>` | this command (Phase 6) | HEAD after the last review in this session |
+| `claude-session-last-review-commit-<sid>` | this command (Phase 6) | HEAD the last review in this session saw (written before its fixes) |
 | `claude-session-last-review-dirty-<sid>` | this command (Phase 6) | paths modified/untracked at that review |
 | `claude-session-last-review-blobs-<sid>` | this command (Phase 6) | `<blob sha>TAB<path>` of each dirty file's content at that review |
 | `claude-review-brief-<sid>.md` | this command (Phase 1.5) | the conversation brief, never shown to the reviewer |
@@ -614,6 +614,11 @@ legacy bucket. The log and therefore the numbers are host-local.
 
 **Step 4c — Render decision: branch on `REVIEW_ONLY` and finding count.**
 
+**Write the Phase 6 marker FIRST, before rendering either case.** It must record the state the
+reviewer saw, so every edit made after it (Phase 5 fixes, a later `go ahead on N`) is new in the next
+`/critical-review`. Written after Phase 5, it made this review's own fixes baseline, and the next
+review skipped them as unchanged, unreviewed.
+
 ### Case 1 — `REVIEW_ONLY` set, OR zero strict-in-scope findings survived
 
 Render in chat (one flowing message, Step 4b format), then the options block, then STOP — no plan
@@ -789,8 +794,11 @@ target_drifted | edit_failed | <other>`). Remind the user to run the project's c
 
 ## Phase 6: Marker Update
 
-After Case 1 OR Case 2 (approved or denied), record the review point — HEAD *and* the content of every
-uncommitted file — so a follow-up `/critical-review` in this session covers only what changed since:
+**Runs at the start of Step 4c, before anything is rendered or edited** (numbered last only because it
+is bookkeeping). Record the review point — HEAD *and* the content of every uncommitted file, i.e. what
+the reviewer just saw — so a follow-up `/critical-review` in this session covers everything changed
+since, committed or not, **including the fixes Phase 5 applies**. Never run it after Phase 5: those
+fixes would become baseline and the next review would skip them.
 
 ```bash
 bash <<'SNAP'
