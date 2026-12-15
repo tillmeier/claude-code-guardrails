@@ -54,7 +54,8 @@ The README says what the pieces do; this is the why and the numbers.
   untested on an old CLI, so update codex or pin a model it knows.
 - **Session snapshot is write-once.** SessionStart fires again after a compaction and on resume
   with the same session id; overwriting the markers would move the baseline to "now" and hide the
-  session's earlier edits from `/verify` and `/critical-review`.
+  session's earlier edits from `/verify` and `/critical-review`. A FORK is different: it gets a new
+  id, so the hook stamps a fresh start for it (see "Forked sessions" below).
 
 ## v0.7.0: Gemini as a fourth backend
 
@@ -180,6 +181,25 @@ Found by a parallel session on 2026-11-04, then reproduced in a scratch repo her
   under bash 3.2 the session start took 9.1 s (v0.5.1: 0.6–1.0 s). The parse loop now writes to a
   temp file that is moved into place: 1.1 s, byte-identical output. In a hook, build lists in a
   file, not in a shell string.
+
+## Forked sessions: markers follow the parent
+
+- A fork (`claude --resume <id> --fork-session`, or a session moved to another account) continues
+  the conversation under a new session id. The session files are keyed by id, so the fork had no
+  last-review marker and the hook stamped a start at the fork's HEAD: both commands lost
+  everything before the fork.
+- `scripts/review-marker-inherit.py` reads `forkedFrom.sessionId` from the fork's transcript
+  (`<config dir>/projects/*/<sid>.jsonl`; undocumented field, present on every copied record) and
+  copies the parent's sets. Last review: only if the fork has none and the parent wrote it at or
+  before the last copied record (a later parent review would hide the fork's own commits); the
+  cutoff is the earliest along a chain of forks. Start: the older one wins. Dirty/blobs as a pair or
+  not at all; anything unclear copies nothing, i.e. a wider scope.
+- `/critical-review` (Step 2) and `/verify` (Phase 1) call it first, then read the start marker
+  FILE before `CLAUDE_SESSION_START_COMMIT`: the hook exports the fork's own, later start into the
+  env, and env-first would ignore the inherited one.
+- Test lesson: the first port built `claude-session-session-start-*`, and fixture tests that wrote
+  markers under the same assumed names passed. Only a test that creates the markers with the real
+  hook caught it. Tests of a consumer of session files drive the real producer.
 
 ## Gotchas found while building
 
