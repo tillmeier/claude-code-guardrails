@@ -169,7 +169,9 @@ rule?* If yes, cut it.
   2. **List single OBLIGATIONS, not headings**: trigger, required action, forbidden alternative, exception, literal
      values. Read each entry to its end: corrections stand at the END, so the first bold sentence may be the advice
      the author later withdrew (one cron rule, 2026-12-16: "wrap the whole chain in one `wait_for`", revoked in the same line).
-  3. **Write the kernel from the whole passage**, at most three lines, conditions kept. Check it against one case where it
+  3. **Write the kernel from the whole passage**, at most three lines, conditions kept. Check every helper name, switch state and
+     default against the CODE, not only against the old text: the story keeps what was true then (2026-12-16: three stale
+     switch states in one file, a deleted helper in another). Check it against one case where it
      applies and one where it does not.
   4. **Classify obligation by obligation** when splitting by path: production prohibitions sit inside testing sections
      (7 of 18 second-round findings on one test rule, 2026-12-16, were production duties the production rule lacked).
