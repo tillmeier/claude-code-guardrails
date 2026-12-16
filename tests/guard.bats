@@ -364,7 +364,7 @@ new_repo() {  # $1 = name; leaves you inside a fresh repo with one commit
   sha=$(git hash-object tracked.txt)
   grep -q "^${sha}"$'\t'"tracked.txt\$" "$b"
   grep -q "^$(git hash-object sub/deep.txt)"$'\t'"sub/deep.txt\$" "$b"   # pairing stays aligned past the deleted file
-  ! grep -q doomed "$b"; ! grep -q link.txt "$b"                          # deleted: no blob; symlink: never hashed
+  ! grep -q doomed "$b" || false; ! grep -q link.txt "$b" || false                          # deleted: no blob; symlink: never hashed
   [ "$(wc -l < "$b" | tr -d ' ')" -eq 4 ]
   git cat-file -e "$sha"      # written to the object db (-w), so a later `git diff <sha> <sha>` resolves
   # clean tree: both files exist and are empty — "hook ran, nothing was dirty" is distinguishable from "no hook"

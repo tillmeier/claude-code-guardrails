@@ -241,7 +241,7 @@ all_present() {
     has "✗ browser MCP servers: claude mcp list timed out after 2s"
     [ "$took" -le 7 ] || { echo "$mode took ${took}s" >&2; false; }
     [ -s "$FAKE_PIDFILE" ]
-    ! kill -0 "$(cat "$FAKE_PIDFILE")" 2>/dev/null
+    ! kill -0 "$(cat "$FAKE_PIDFILE")" 2>/dev/null || false
   done
   export FAKE_MCP_MODE=fail
   run bash "$SC"

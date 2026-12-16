@@ -211,7 +211,7 @@ new_repo() {
   new_repo p6; fake_codex
   run bash "$RB" --print-prompt --base "$BASE"
   [ "$status" -eq 0 ]; [[ "$output" == *"+new-marker"* ]]; [[ "$output" == *'"verdict"'* ]]
-  ! grep -q '^exec$' "$FAKE_LOG/codex.argv"                                            # only `login status` ran, no review
+  ! grep -q '^exec$' "$FAKE_LOG/codex.argv" || false                                            # only `login status` ran, no review
 }
 
 @test "prompt: --base <ref> → only base..HEAD, uncommitted changes stay out; bad ref is a usage error" {
@@ -233,7 +233,7 @@ new_repo() {
   echo BRIEF.md > .git/info/exclude
   run env REVIEW_CUSTOM_CMD="cat > $FAKE_LOG/custom.stdin; printf '%s' '$APPROVE'" bash "$RB" --scope working-tree
   [ "$status" -eq 0 ]
-  ! grep -q CANARY "$FAKE_LOG/custom.stdin"
+  ! grep -q CANARY "$FAKE_LOG/custom.stdin" || false
   run bash "$RB" --brief "$TMPDIR/claude-review-brief-anysession.md" --scope working-tree
   [ "$status" -eq 1 ]; [[ "$output" == *"unknown argument"* ]]
 }
@@ -393,8 +393,8 @@ new_repo() {
   grep -q 'new-marker' "$FAKE_LOG/agy.stdin"                     # the change is inline
   grep -q '     1 +new-marker' "$FAKE_LOG/agy.stdin"             # with its line number in the new file
   grep -q 'you have no tools' "$FAKE_LOG/agy.stdin"
-  ! grep -q 'you may read other files' "$FAKE_LOG/agy.stdin"
-  ! grep -q 'unstaged-marker' "$FAKE_LOG/agy.stdin"              # --base: uncommitted work stays out
+  ! grep -q 'you may read other files' "$FAKE_LOG/agy.stdin" || false
+  ! grep -q 'unstaged-marker' "$FAKE_LOG/agy.stdin" || false              # --base: uncommitted work stays out
 }
 
 @test "gemini: a tool that ran, another model, prose, a filter refusal, an error or a stray file is exit 4" {
@@ -424,7 +424,7 @@ new_repo() {
   [ "$status" -eq 0 ]
   grep -q '    40 +changed40' "$FAKE_LOG/agy.stdin"
   grep -q '    15  line15' "$FAKE_LOG/agy.stdin"                  # 25 lines before the change
-  ! grep -q 'line14$' "$FAKE_LOG/agy.stdin"
+  ! grep -q 'line14$' "$FAKE_LOG/agy.stdin" || false
 }
 
 @test "gemini: an added line starting with ++ keeps its number; the working tree is numbered against the disk" {

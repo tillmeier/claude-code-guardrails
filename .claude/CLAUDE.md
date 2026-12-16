@@ -29,7 +29,8 @@ root-level `CLAUDE.md` is not loaded for plugin users and trips `claude plugin v
 
 - `bats tests/` green (bats-core; CI runs the same suite on ubuntu). A hook change without a test
   change is suspicious. Under bash 3.2 a failing `[[ … ]]` that is not a test's last line does NOT
-  fail the test — only bash ≥ 4.1 (CI) enforces it; use `[ … ]` for exact matches.
+  fail the test — only bash ≥ 4.1 (CI) enforces it; use `[ … ]` for exact matches. A negated command (`! grep -q x f`) fails a
+  test only as its LAST line, on any bash: errexit ignores `!`. Write `! grep -q x f || false`.
 - The maintainer's scrub grep (term list is private, ask for it to be run) must return nothing.
   Never add hostnames, IPs, client or product names, SSH aliases, or home-directory absolute
   paths.
