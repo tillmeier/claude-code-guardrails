@@ -44,8 +44,9 @@ mark() {
 }
 
 get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
+stamps() { python3 -c 'import os, sys; d = sys.argv[1]; print(sorted((f, os.stat(os.path.join(d, f)).st_mtime_ns) for f in os.listdir(d)))' "$M"; }
 
-@test "inherit: a fork gets both complete sets; a second run changes nothing" {
+@test "inherit: a fork gets both complete sets; a second run changes nothing and names the start again" {
   transcript old; transcript new old
   mark last-review old $((T0 + 10)) R; mark start old "$T0" S
   run python3 "$INHERIT" new
@@ -54,9 +55,12 @@ get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
     [ "$(get last-review "$part" new)" = "R-$part" ]
     [ "$(get start "$part" new)" = "S-$part" ]
   done
+  printf '%s\n' "$output" | grep -qx 'fork of old: conversation start S-commit'
+  before=$(stamps)
   run python3 "$INHERIT" new
   [ "$status" -eq 0 ]
-  [ -z "$output" ]
+  [ "$output" = "fork of old: conversation start S-commit" ]
+  [ "$(stamps)" = "$before" ]
 }
 
 @test "inherit: a review the parent ran AFTER the fork is not taken, the parent's start still is" {
@@ -98,11 +102,13 @@ get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
   [ "$(get last-review commit c)" = ABSENT ]
 }
 
-@test "inherit: copied records without a timestamp inherit no last review" {
+@test "inherit: copied records without a timestamp inherit nothing and say the scope is incomplete" {
   transcript new old $((T0 + 100)) nostamp
   mark last-review old $((T0 + 10)) R; mark start old "$T0" S
-  python3 "$INHERIT" new
+  run python3 "$INHERIT" new
   [ "$(get last-review commit new)" = ABSENT ]
+  [ "$(get start commit new)" = ABSENT ]
+  printf '%s\n' "$output" | grep -q 'scope before the fork is incomplete'
 }
 
 @test "inherit: no fork, no transcript, a fork loop: exit 0 and nothing touched" {
@@ -140,17 +146,52 @@ get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
   [ "$(get start commit new)" = ABSENT ]
 }
 
-@test "inherit: a fork whose parent has no start marker left says so" {
+@test "inherit: a fork whose parent has no start marker left says so and keeps its own" {
   transcript new old
-  mark last-review old $((T0 + 10)) R
+  mark last-review old $((T0 + 10)) R; mark start new $((T0 + 150)) LATE
   run python3 "$INHERIT" new
   [ "$status" -eq 0 ]
-  printf '%s\n' "$output" | grep -q '^fork of old: no session-start marker left'
+  printf '%s\n' "$output" | grep -q '^fork of old: no session-start marker from before the fork left'
+  [ "$(get start commit new)" = LATE-commit ]
   # a parent that still has one: no warning
   mark start old "$T0" S
   run python3 "$INHERIT" new
   [ "$status" -eq 0 ]
-  [ -z "$(printf '%s\n' "$output" | grep 'no session-start marker left')" ]
+  [ -z "$(printf '%s\n' "$output" | grep 'incomplete')" ]
+}
+
+@test "inherit: a start the parent wrote AFTER the fork is not taken, with or without an own start" {
+  for own in yes no; do
+    rm -f "$M"/claude-session-*
+    transcript new old; mark start old $((T0 + 900)) RECREATED
+    [ "$own" = yes ] && mark start new $((T0 + 150)) LATE
+    run python3 "$INHERIT" new
+    [ "$status" -eq 0 ]
+    printf '%s\n' "$output" | grep -q 'scope before the fork is incomplete'
+    [ -z "$(printf '%s\n' "$output" | grep 'conversation start')" ]
+    if [ "$own" = yes ]; then [ "$(get start commit new)" = LATE-commit ]; else [ "$(get start commit new)" = ABSENT ]; fi
+  done
+}
+
+@test "inherit: two forks, the first start is gone: takes the older start and still says incomplete" {
+  transcript c b $((T0 + 300)); transcript b a $((T0 + 100))
+  mark start b $((T0 + 150)) B-LATE; mark start c $((T0 + 350)) C-LATE
+  run python3 "$INHERIT" c
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q 'scope before the fork is incomplete'
+  [ "$(get start commit c)" = B-LATE-commit ]
+}
+
+@test "inherit: a failed copy leaves the fork's own set whole and no temp files" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads a mode-000 file"
+  transcript new old; mark start old "$T0" S; mark start new $((T0 + 150)) LATE
+  chmod 000 "$M/claude-session-start-dirty-old"
+  run python3 "$INHERIT" new
+  chmod 600 "$M/claude-session-start-dirty-old"
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q 'markers not inherited'
+  for part in commit dirty blobs; do [ "$(get start "$part" new)" = "LATE-$part" ]; done
+  [ "$(ls "$M" | wc -l | tr -d ' ')" -eq 6 ]
 }
 
 @test "inherit wiring: /critical-review calls the script and reads the start FILE before the env var" {

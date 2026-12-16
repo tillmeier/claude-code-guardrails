@@ -14,7 +14,10 @@ Two sets, each copied as a whole (commit + dirty + blobs; dirty/blobs complete o
                  and taking its commit as the base would hide this session's own unreviewed commits.
   start          the parent's start is this conversation's start. It replaces a newer one the start
                  hook wrote for the fork (same reason the hook never re-stamps on resume: a later start
-                 shrinks the scope).
+                 shrinks the scope). A start the parent wrote AFTER the fork (its marker expired and the
+                 parent was resumed) is not the conversation's start and is not taken.
+For every fork it prints one line, also on a rerun: `fork of <id>: conversation start <commit>`, or
+that the scope before the fork is incomplete.
 Walks up a chain of forks; the cutoff is the earliest along the chain. Anything unreadable or unclear
 copies nothing: the review then falls back to a WIDER scope, never a narrower one.
 
@@ -79,16 +82,31 @@ def parent_of(sid):
     return None, None
 
 
-def copy_set(kind, src, dst):
-    for part in ("dirty", "blobs"):                     # a pair from another baseline must not survive
+def drop(*files):
+    for name in files:
         try:
-            os.remove(path(kind, part, dst))
+            os.remove(name)
         except FileNotFoundError:
             pass
-    if all(os.path.isfile(path(kind, p, src)) for p in ("dirty", "blobs")):
-        for part in ("blobs", "dirty"):
-            shutil.copy2(path(kind, part, src), path(kind, part, dst))
-    shutil.copy2(path(kind, "commit", src), path(kind, "commit", dst))   # keeps the mtime: re-runs are no-ops
+
+
+def copy_set(kind, src, dst):
+    """Replace the whole set or leave it alone: a truncated dirty list would pass other sessions' edits off as ours."""
+    pair = [path(kind, p, dst) for p in ("dirty", "blobs")]
+    parts = ["dirty", "blobs"] if all(os.path.isfile(path(kind, p, src)) for p in ("dirty", "blobs")) else []
+    temps = {p: f"{path(kind, p, dst)}.{os.getpid()}.tmp" for p in parts + ["commit"]}
+    try:
+        for part, temp in temps.items():
+            shutil.copy2(path(kind, part, src), temp)   # keeps the mtime: re-runs are no-ops
+        drop(*pair)                                     # a pair from another baseline must not survive
+        try:
+            for part, temp in temps.items():
+                os.replace(temp, path(kind, part, dst))
+        except OSError:
+            drop(*pair)
+            raise
+    finally:
+        drop(*temps.values())
 
 
 def main(argv):
@@ -99,7 +117,7 @@ def main(argv):
     need_review = mtime(path("last-review", "commit", sid)) is None
     start = mtime(path("start", "commit", sid))
     start_src, cutoff, cur, seen = None, None, sid, {sid}
-    first_parent, saw_start = None, False
+    first_parent, dated = None, True
     for _ in range(MAX_DEPTH):
         parent, copied = parent_of(cur)
         if parent is None or parent in seen:
@@ -107,7 +125,7 @@ def main(argv):
         seen.add(parent)
         first_parent = first_parent or parent
         if copied is None:                              # no timestamp: nothing above can be dated
-            need_review = False
+            need_review = dated = False
         else:
             cutoff = copied if cutoff is None else min(cutoff, copied)
         if need_review:
@@ -117,16 +135,18 @@ def main(argv):
                 print(f"last-review marker inherited from {parent}")
                 need_review = False
         t = mtime(path("start", "commit", parent))
-        saw_start = saw_start or t is not None
-        if t is not None and (start is None or t < start):
+        if t is not None and dated and t <= cutoff and (start is None or t < start):
             start, start_src = t, parent
         cur = parent
     if start_src:
         copy_set("start", start_src, sid)
         print(f"session-start marker inherited from {start_src}")
-    if first_parent and not saw_start:                  # e.g. GC'd after 7 days: the start stays the fork's own
-        print(f"fork of {first_parent}: no session-start marker left for it (expired?), so the scope before the "
-              "fork is incomplete; pass an explicit base (--base <ref>) to cover it")
+    if first_parent and dated and start is not None and start <= cutoff:     # older than the FIRST fork: the real start
+        with open(path("start", "commit", sid)) as fh:
+            print(f"fork of {first_parent}: conversation start {fh.read().strip()}")
+    elif first_parent:                                  # GC'd after 7 days, or rewritten since
+        print(f"fork of {first_parent}: no session-start marker from before the fork left (expired?), so the "
+              "scope before the fork is incomplete; pass an explicit base (--base <ref>) to cover it")
     return 0
 
 
@@ -134,5 +154,6 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except OSError as exc:                              # never block a review over bookkeeping
-        print(f"review-marker-inherit: {exc}", file=sys.stderr)
+        print(f"review-marker-inherit: {exc} - markers not inherited, the scope before a fork may be incomplete",
+              file=sys.stderr)
         sys.exit(0)

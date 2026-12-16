@@ -192,7 +192,7 @@ Found by a parallel session on 2026-11-04, then reproduced in a scratch repo her
   (`<config dir>/projects/*/<sid>.jsonl`; undocumented field, present on every copied record) and
   copies the parent's sets. Last review: only if the fork has none and the parent wrote it at or
   before the last copied record (a later parent review would hide the fork's own commits); the
-  cutoff is the earliest along a chain of forks. Start: the older one wins. Dirty/blobs as a pair or
+  cutoff is the earliest along a chain of forks. Start: the older one wins, if it is not newer than the cutoff. Dirty/blobs as a pair or
   not at all; anything unclear copies nothing, i.e. a wider scope.
 - `/critical-review` (Step 2) and `/verify` (Phase 1) call it first, then read the start marker
   FILE before `CLAUDE_SESSION_START_COMMIT`: the hook exports the fork's own, later start into the
@@ -201,13 +201,19 @@ Found by a parallel session on 2026-11-04, then reproduced in a scratch repo her
   markers under the same assumed names passed. Only a test that creates the markers with the real
   hook caught it. Tests of a consumer of session files drive the real producer.
 - Not every account move forks: 42 of 104 moves on 10-15 Dec 2026 got a new id, none of 186 in the
-  two weeks before (cause unknown). The script is silent when there is no fork.
+  two weeks before (cause unknown). The script is silent when there is no fork; for a fork it prints
+  one line on every run, `fork of <id>: conversation start <commit>` or "scope before the fork is
+  incomplete".
 - From the v0.12.0 review (gpt-6.3-astra): a transcript naming two different parents copies nothing
   (the cutoff came from any parent's records); a fork whose parent's start marker is gone (the hook
-  GCs after 7 days) now says so and points to `--base`. Known gap: after two forks, a missing
-  GRANDPARENT start goes unreported, because the parent's own later start counts as "a start exists".
-  Dropped as theoretical: a non-atomic copy and a parent review racing the mtime check (millisecond
-  windows).
+  GCs after 7 days) says so and points to `--base`. Dropped as theoretical: a parent review racing
+  the mtime check (millisecond windows).
+- Ported back from the maintainer's config (16 Dec 2026), closing what v0.12.0 left open: a start
+  counts only if it is not newer than the earliest fork cutoff, so a parent start written AFTER the
+  fork (expired, then resumed) is neither taken nor read as "a start exists", and two forks with the
+  first start gone report the incomplete scope. Records without a timestamp copy no start either.
+  A set is copied through temp files and `os.replace`, so a failed copy leaves the fork's own set
+  whole instead of half a set.
 
 ## Gotchas found while building
 

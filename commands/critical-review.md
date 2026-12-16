@@ -119,10 +119,11 @@ INHERIT="<dir of RB>/review-marker-inherit.py"
 [ -f "$INHERIT" ] && python3 "$INHERIT" "${CLAUDE_SESSION_ID}"
 ```
 
-The script is silent on a rerun (for example after `/verify` already inherited), so its output does not
-decide ownership: a fork's conversation carries the parent's history, and Step 3b collects
-`OWN_COMMITS` from the commit outputs before and after the fork alike. If it says the parent's start
-marker is gone, tell the user the scope before the fork is incomplete and offer `--base <ref>`.
+For a fork it prints one line on every run: `fork of <id>: conversation start <commit>` (the start
+file Step A reads now holds that commit), or that the scope before the fork is incomplete: then tell
+the user and offer `--base <ref>`. The line does not decide ownership: a fork's conversation carries
+the parent's history, and Step 3b collects `OWN_COMMITS` from the commit outputs before and after the
+fork alike.
 
 Priority order:
 
