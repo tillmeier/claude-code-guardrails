@@ -1,6 +1,6 @@
 ---
 name: save-learnings-to-docs
-description: Save session learnings to the CHEAPEST tier that carries each one (hook → .claude/rules/ path-scoped → .claude/docs/ → skill → .claude/local.md → auto memory; CLAUDE.md last and gated), enforcing the CLAUDE.md and MEMORY.md budget gates, AND reconcile the docs related to this session — remove redundancy, fix outdated facts, fill gaps, check cross-refs. No git operations — pure documentation update.
+description: Save session learnings to the CHEAPEST tier that carries each one (hook → .claude/rules/ path-scoped → .claude/docs/ → skill → .claude/local.md → auto memory; CLAUDE.md last and gated), enforcing the CLAUDE.md, rules and MEMORY.md budget gates, AND reconcile the docs related to this session — remove redundancy, fix outdated facts, fill gaps, check cross-refs. No git operations — pure documentation update.
 ---
 
 # Save Session Learnings to Documentation
@@ -27,7 +27,7 @@ bloated files get their rules lost; no byte threshold is measured, see Budget ga
 |---|---|---|---|
 | 0 | "Every time X, always do Y" — must hold without judgment | a **hook** in `settings.json` (`PreToolUse`/`PostToolUse`) | never — runs outside context |
 | 1 | Applies to **every** session, can't be derived from code | CLAUDE.md | always |
-| 2 | Applies only when touching a **file class** (templates, controllers, CSS, migrations) | `.claude/rules/<topic>.md` with `paths:` frontmatter | when Claude **reads** a matching file |
+| 2 | Applies only when touching a **file class** (templates, controllers, CSS, migrations) | `.claude/rules/<topic>.md` with `paths:` frontmatter | when Claude reads, writes or edits a matching file, also via `cat`/`head`/`sed -n`/`grep` on one file |
 | 3 | Feature/subsystem detail, the war story, the "why" | `.claude/docs/[topic].md` | on read |
 | 4 | A multi-step **procedure** (deploy runbook, import flow, release checklist) | `.claude/skills/<name>/SKILL.md` | on invocation |
 | 5 | Environment/tooling, machine-specific | `.claude/local.md` | on read (**never `@`-import it**) |
@@ -57,6 +57,8 @@ paths:
 - One-line imperative rule. Full story: .claude/docs/<topic>.md
 ```
 
+Keep the quotes: an unquoted `- **/*.ss` in the list is broken YAML, and the rule then loads in every session.
+
 By design it costs zero always-on context and arrives exactly when it's relevant. Most "always do X
 when editing Y" prose currently living in CLAUDE.md belongs here. Two caveats, both real:
 
@@ -66,7 +68,7 @@ when editing Y" prose currently living in CLAUDE.md belongs here. Two caveats, b
 - **Verify with `/context` after adding a rules file.** Same issue reports path-scoped rules loading
   globally despite `paths:`, and *every* `.md` under `.claude/rules/` is discovered recursively — so
   a `refs/` subfolder of deep references becomes always-on context, not progressive disclosure.
-  Keep rules files few, short, and `paths:`-scoped.
+  Keep rules files few, short, and `paths:`-scoped. They have their own budget gate (Special Handling).
 
 [#16299]: https://github.com/anthropics/claude-code/issues/16299
 
@@ -152,11 +154,13 @@ when editing Y" prose currently living in CLAUDE.md belongs here. Two caveats, b
 
 1. **Read existing content** to avoid duplication
 2. **Add new learnings** under appropriate sections
-3. **Update CLAUDE.md index** if creating new docs — plain pointers, terse hooks:
+3. **Update the index** if creating new docs. Where `.claude/docs/README.md` is the index, add the line THERE
+   (or run its generator) and leave CLAUDE.md alone. Only a repo without one lists docs in CLAUDE.md —
+   plain pointers, terse hooks:
    ```markdown
    ## 📁 Project Documentation
    Environment-specific: .claude/local.md   <- pointer, read on demand
-   Path-scoped rules:    .claude/rules/     <- load when Claude READS a matching file
+   Path-scoped rules:    .claude/rules/     <- load when Claude touches a matching file
 
    ### Available detailed documentation:
    - authentication.md - auth flow, JWT handling
@@ -198,7 +202,7 @@ For each in-scope doc, check and fix four things:
 3. **Missing** — a gap this session exposed that future-you will need and no doc yet covers. Fill it
    concisely.
 4. **Cross-refs** — links/pointers between docs and the CLAUDE.md index still resolve and still
-   describe the right thing. Fix stale pointers; add an index line for any new doc.
+   describe the right thing. Fix stale pointers; add an index line for any new doc (update step 3).
 
 Be surgical, not slash-and-burn: correct and merge freely (git + your pre-commit review are the
 safety net), but when you remove a whole block, **say so in your summary** so it shows up before you
@@ -217,20 +221,21 @@ and bytes are each only a proxy for tokens**, and long-line prose defeats the li
 while costing what a 300–400-line file would.
 
 ```bash
-wc -lc CLAUDE.md            # lines + bytes; bytes ÷ 4 ≈ tokens — tokens are the honest unit
+wc -lc CLAUDE.md            # lines + bytes; ~4 bytes per token in English prose, ~2 in German/technical text
 ```
 
 `/context` is the authoritative cross-check — it lists what actually loaded under **Memory files**
 and flags memory bloat. `wc` is the cheap in-session proxy.
 
-**Budget gate — run it BEFORE appending. The bands are a COST policy, not an adherence cliff:**
+**Budget gate — run it BEFORE appending. The bands are a COST policy, not an adherence cliff. Lines and bytes are two
+limits: the stricter band wins (172 lines / 21.3 KB is in the last one).**
 
 - **< 200 lines** → append freely (still apply the admission test).
 - **200–400 lines** → append only tier-1 learnings; actively demote something else while you're in
   there. Mention the growth in your summary.
-- **> 400 lines / > 20 KB (~5k tokens)** → **default to routing elsewhere.** Not because adherence
+- **> 400 lines / > 20 KB (5k–10k tokens)** → **default to routing elsewhere.** Not because adherence
   falls off a cliff at that byte count — no evidence supports that — but because you are proposing
-  to charge every future session in this repo ~5k tokens, forever, for a fact that `rules/`, `docs/`
+  to charge every future session in this repo that much, forever, for a fact that `rules/`, `docs/`
   or a skill would deliver only when relevant. Append only if the learning genuinely applies to
   *every* session, and say what the file now costs. Suggest a prune pass (`/cleanup-docs`,
   `/refactor-claude-md`, or `/doctor`'s trim proposals).
@@ -247,8 +252,35 @@ Free trick worth using: **block-level HTML comments in CLAUDE.md are stripped be
 A capture command that only ever grows its target file is a rot engine. The gate is what makes this
 command safe to run after every session.
 
+**Not for nested files:** a `CLAUDE.md` below the start directory and path-scoped rules DO get cut off, see the
+next gate.
+
 - Add to existing sections when possible; create new sections only if necessary
 - Never let the same fact live in both CLAUDE.md and a doc — pointer in one, content in the other
+
+### When writing to `.claude/rules/` — the story goes to docs, the rule stays short:
+
+A rule file loads in full on the first touch of a matching file and on the next touch after a compaction. Measured
+2026-12-16 in one project: 243,000 characters, ~120,000 tokens per context cycle. And Claude Code hands over only
+the START of a path-scoped rule or nested `CLAUDE.md` beyond 40,000 characters (200K window) or 150,000 (1M
+window, current models) ([docs](https://code.claude.com/docs/en/memory#claude-ignores-the-end-of-my-subdirectory-claude-md)).
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/rules-budget.py"   # size / limit per file; exit 1 = a rule is over or unscoped, 2 = not checked
+```
+
+Installed by hand, `${CLAUDE_PLUGIN_ROOT}` is empty: say the gate did not run and measure with `wc -c`.
+
+- **Default: the learning goes to `.claude/docs/`.** Touch the rule file only when the REQUIRED BEHAVIOUR changes.
+  A second incident for a rule that already exists gets zero characters here, only a line in the docs file.
+- **At most three lines per rule:** trigger, required action, exception. Keep the condition ("only when …"): a kernel
+  that loses it turns a true rule into a false one. Dates, measured values and the debugging story go to the docs file
+  the rule file names in its header (`.claude/docs/rules-stories-<file>.md` or similar), findable under the same keyword or `[§N]`.
+- **A correction replaces the old wording.** Never append "but since …" behind a rule that is no longer true.
+- **Ceiling:** `max_chars:` in the frontmatter, otherwise 25,000 characters; a nested `CLAUDE.md` 40,000. Within 10 % of it, or over: merge or cut first,
+  then add. Raising `max_chars:` is the repo owner's decision, never a way to get a commit through.
+- Why a script and not just this paragraph: a split rule file went from 60 to 129 KB in 13 days, one append-only commit
+  per session. A repo can run `rules-budget.py --staged` as its git pre-commit hook (template in its `--help`); it stops growth past the ceiling.
 
 ### When writing to auto memory (`~/.claude/projects/<project>/memory/`):
 
@@ -263,6 +295,9 @@ machine's.
   else, from CI, and from every other machine.
 - A learning that is **this machine's** (local paths, personal workflow, cross-repo context, who the
   user is) goes to auto memory. Don't commit it into a project doc.
+- A **hard prohibition** ("never X") does not live in auto memory alone: since Claude Code 2.1.348 `MEMORY.md` is
+  presented as background, not as instructions to follow exactly. It goes to a hook or deny rule, or else to CLAUDE.md
+  (the global one if it holds across repos); the memory file keeps the why.
 
 **Hard limit:** only the first **200 lines OR 25 KB of `MEMORY.md`, whichever comes first**, is
 loaded at session start. Everything past that is dropped silently — the file still looks complete on
@@ -276,7 +311,7 @@ wc -lc ~/.claude/projects/*/memory/MEMORY.md    # 200 lines / 25,000 bytes, whic
 **Budget gate — run BEFORE appending an entry. 22 KB is a HOUSE guard-rail, not the cliff:** the
 documented cutoff is 25 KB, so the band leaves ~3 KB of headroom on purpose. `wc -c` also slightly
 over-states the load — YAML frontmatter and block-level HTML comments are stripped before the index
-is measured and loaded, so they cost nothing.
+is measured and loaded, so they cost nothing. Lines count too: from 180 lines on, treat the index like > 22 KB.
 
 - **< 15 KB** → append a one-line entry.
 - **15–22 KB** → append only after demoting an existing fat entry into its topic file. Say so.
@@ -335,6 +370,8 @@ Before finishing:
 - ✓ **Each learning went to the CHEAPEST tier that carries it** (rules/docs/skill before CLAUDE.md)
 - ✓ **Budget gate ran** — `wc -lc CLAUDE.md` measured, not estimated; if the file grew, say by how
   much in the summary, and if it's over budget say so plainly instead of quietly appending
+- ✓ **Rules gate ran** if a rule file or nested `CLAUDE.md` changed: `rules-budget.py` output read, no file this session
+  TOUCHED is over its limit or grew while over it, stories in docs, not in the rule; other files over it named, not fixed
 - ✓ **MEMORY.md gate ran** if anything went to auto memory — measured, and any entry that grew into
   a paragraph was demoted to its topic file (after verifying the facts are there) rather than left
   to push the index toward the 25 KB cutoff

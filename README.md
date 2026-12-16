@@ -240,10 +240,20 @@ of servers over SSH/rsync and can activate an output style remotely. Hosts and f
 configured file against each server (POSIX cksum) and reports MISSING / DRIFT / unmanaged files,
 exit 2 on findings; `--dry-run` shows what would transfer.
 
+## Rule size budget
+
+`scripts/rules-budget.py` measures path-scoped rules (`.claude/rules/**/*.md`) and nested `CLAUDE.md`
+files: they load in full when a matching file is touched, and Claude Code hands over only the start
+of one beyond 40,000 characters (200K window) or 150,000 (1M). Without arguments it audits the
+working tree (exit 1 if a rule is over its ceiling or has no readable `paths:`); `--staged` is a
+git pre-commit gate that stops only growth past the ceiling (`max_chars:` in the rule's
+frontmatter, default 25,000). The hook template is in the script's `--help`. `/cleanup-docs` and
+`/save-learnings-to-docs` call the audit. Tested in `tests/rules-budget.bats`.
+
 ## Tests
 
 ```bash
-bats tests/        # 241 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, setup check, wiring
+bats tests/        # 252 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, rule budget, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run
