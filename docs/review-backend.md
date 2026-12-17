@@ -214,6 +214,8 @@ Found by a parallel session on 2026-11-04, then reproduced in a scratch repo her
   first start gone report the incomplete scope. Records without a timestamp copy no start either.
   A set is copied through temp files and `os.replace`, so a failed copy leaves the fork's own set
   whole instead of half a set.
+- A commit marker counts only if it holds a 40- or 64-hex id: in a repo without commits the start hook
+  writes `HEAD`, which as an inherited base would make every later review empty (17 Dec 2026).
 
 ## Gotchas found while building
 

@@ -32,18 +32,34 @@ open(out, "w").write("not json\n" + "".join(json.dumps(r) + "\n" for r in recs))
 PY
 }
 
-# mark <kind> <sid> <epoch> <content> [nopair]: commit (+ dirty + blobs) files with that mtime
+# cid <label>: a fixed 40-hex commit id for a label. The script only takes real ids as a base.
+cid() { printf '%s' "$1" | git hash-object --stdin; }
+
+# mark <kind> <sid> <epoch> <label> [nopair]: commit (+ dirty + blobs) files with that mtime. The commit
+# file holds cid <label>, the others "<label>-<part>"; get maps the id back to "<label>-commit".
 mark() {
   local part parts="commit dirty blobs" f
   [ "${5:-}" = nopair ] && parts=commit
   for part in $parts; do
     f="$M/claude-session-$1-$part-$2"
-    printf '%s' "$4-$part" > "$f"
+    if [ "$part" = commit ]; then
+      cid "$4" > "$f"; printf '%s %s\n' "$(cid "$4")" "$4" >> "$BATS_TEST_TMPDIR/labels"
+    else
+      printf '%s' "$4-$part" > "$f"
+    fi
     python3 -c 'import os, sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$f" "$3"
   done
 }
 
-get() { cat "$M/claude-session-$1-$2-$3" 2>/dev/null || echo ABSENT; }
+get() {
+  local v
+  v=$(cat "$M/claude-session-$1-$2-$3" 2>/dev/null) || { echo ABSENT; return; }
+  if [ "$2" = commit ] && [ -f "$BATS_TEST_TMPDIR/labels" ]; then
+    local id label
+    while read -r id label; do [ "$id" = "$v" ] && { echo "$label-commit"; return; }; done < "$BATS_TEST_TMPDIR/labels"
+  fi
+  printf '%s\n' "$v"
+}
 stamps() { python3 -c 'import os, sys; d = sys.argv[1]; print(sorted((f, os.stat(os.path.join(d, f)).st_mtime_ns) for f in os.listdir(d)))' "$M"; }
 
 @test "inherit: a fork gets both complete sets; a second run changes nothing and names the start again" {
@@ -55,11 +71,11 @@ stamps() { python3 -c 'import os, sys; d = sys.argv[1]; print(sorted((f, os.stat
     [ "$(get last-review "$part" new)" = "R-$part" ]
     [ "$(get start "$part" new)" = "S-$part" ]
   done
-  printf '%s\n' "$output" | grep -qx 'fork of old: conversation start S-commit'
+  printf '%s\n' "$output" | grep -qx "fork of old: conversation start $(cid S)"
   before=$(stamps)
   run python3 "$INHERIT" new
   [ "$status" -eq 0 ]
-  [ "$output" = "fork of old: conversation start S-commit" ]
+  [ "$output" = "fork of old: conversation start $(cid S)" ]
   [ "$(stamps)" = "$before" ]
 }
 
@@ -180,6 +196,25 @@ stamps() { python3 -c 'import os, sys; d = sys.argv[1]; print(sorted((f, os.stat
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -q 'scope before the fork is incomplete'
   [ "$(get start commit c)" = B-LATE-commit ]
+}
+
+@test "inherit: a start marker without a commit id (HEAD from a repo without commits) counts as missing" {
+  # the own start holds HEAD and is OLDER than the parent's: still replaced by the parent's real start
+  transcript new old
+  mark start old $((T0 + 20)) S; mark start new "$T0" LATE
+  printf 'HEAD\n' > "$M/claude-session-start-commit-new"
+  python3 -c 'import os, sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$M/claude-session-start-commit-new" "$T0"
+  run python3 "$INHERIT" new
+  [ "$status" -eq 0 ]
+  [ "$(get start commit new)" = S-commit ]
+  # the parent's start holds HEAD, written before the fork: never taken, the scope is incomplete
+  rm -f "$M"/claude-session-start-*
+  mark start old "$T0" P
+  printf 'HEAD\n' > "$M/claude-session-start-commit-old"
+  python3 -c 'import os, sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$M/claude-session-start-commit-old" "$T0"
+  run python3 "$INHERIT" new
+  [ "$(get start commit new)" = ABSENT ]
+  printf '%s\n' "$output" | grep -q 'scope before the fork is incomplete'
 }
 
 @test "inherit: a failed copy leaves the fork's own set whole and no temp files" {

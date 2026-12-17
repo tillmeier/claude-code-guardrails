@@ -253,7 +253,7 @@ frontmatter, default 25,000). The hook template is in the script's `--help`. `/c
 ## Tests
 
 ```bash
-bats tests/        # 252 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, rule budget, setup check, wiring
+bats tests/        # 254 tests: guard patterns, SQL guard, process guard, headed-browser guard, formatter, session marker, handoff + read-back, reviewer backend, spec review, review helpers, rule budget, setup check, wiring
 ```
 
 CI runs the same suite on ubuntu and on macOS under `/bin/bash` 3.2, the primary target. The backend tests run

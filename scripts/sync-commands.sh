@@ -440,7 +440,8 @@ elif [[ -n "$ACTIVE_STYLE_NAME" && $NO_ACTIVATE -eq 1 ]]; then
 fi
 echo
 
-RSYNC_BASE_FLAGS=(-avz --progress)
+# A skill goes out as its whole directory: leave out what is never committed.
+RSYNC_BASE_FLAGS=(-avz --progress --exclude=__pycache__/ --exclude=.DS_Store)
 [[ $DRY_RUN -eq 1 ]] && RSYNC_BASE_FLAGS+=(--dry-run)
 
 FAILURES=()

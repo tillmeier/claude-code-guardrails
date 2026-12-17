@@ -36,6 +36,7 @@ MARKERS = os.environ.get("REVIEW_MARKER_DIR") or os.environ.get("TMPDIR") or "/t
 PROJECTS = os.environ.get("REVIEW_PROJECTS_DIR") or os.path.join(
     os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
 SID = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")      # ids become file names and glob patterns
+COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 MAX_DEPTH = 20
 
 
@@ -47,6 +48,17 @@ def mtime(p):
     try:
         return os.stat(p).st_mtime if os.path.getsize(p) else None
     except OSError:
+        return None
+
+
+def commit_time(kind, sid):
+    """mtime of a commit marker, None if it holds no commit id: in a repo without commits the start hook writes the
+    word HEAD, and as a base that would make every later review find nothing to look at."""
+    p = path(kind, "commit", sid)
+    try:
+        with open(p) as fh:
+            return mtime(p) if COMMIT.match(fh.read().strip()) else None
+    except (OSError, UnicodeDecodeError):
         return None
 
 
@@ -114,8 +126,8 @@ def main(argv):
         print("usage: review-marker-inherit.py <session-id>", file=sys.stderr)
         return 2
     sid = argv[0]
-    need_review = mtime(path("last-review", "commit", sid)) is None
-    start = mtime(path("start", "commit", sid))
+    need_review = commit_time("last-review", sid) is None
+    start = commit_time("start", sid)
     start_src, cutoff, cur, seen = None, None, sid, {sid}
     first_parent, dated = None, True
     for _ in range(MAX_DEPTH):
@@ -129,12 +141,12 @@ def main(argv):
         else:
             cutoff = copied if cutoff is None else min(cutoff, copied)
         if need_review:
-            t = mtime(path("last-review", "commit", parent))
+            t = commit_time("last-review", parent)
             if t is not None and t <= cutoff:
                 copy_set("last-review", parent, sid)
                 print(f"last-review marker inherited from {parent}")
                 need_review = False
-        t = mtime(path("start", "commit", parent))
+        t = commit_time("start", parent)
         if t is not None and dated and t <= cutoff and (start is None or t < start):
             start, start_src = t, parent
         cur = parent

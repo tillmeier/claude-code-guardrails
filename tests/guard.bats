@@ -634,3 +634,17 @@ EOF
   run bash "$ROOT/scripts/sync-commands.sh" --conf="$conf" --check
   [ "$status" -eq 1 ]; [[ "$output" == *"Missing locally"* ]]
 }
+
+@test "wiring: sync-commands.sh leaves __pycache__/ and .DS_Store out of every transfer" {
+  fake="$BATS_TEST_TMPDIR/bin"; mkdir -p "$fake"
+  printf '#!/bin/sh\nexit 0\n' > "$fake/ssh"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/rsync.log"\nexit 0\n' "$BATS_TEST_TMPDIR" > "$fake/rsync"
+  chmod +x "$fake/ssh" "$fake/rsync"
+  conf="$BATS_TEST_TMPDIR/sync.conf"
+  printf 'SERVERS=(fakehost)\nCOMMANDS=(plan.md)\nSKILLS=(browser-mcp)\nLOCAL_CLAUDE_DIR="%s"\nSSH_TIMEOUT=2\n' "$ROOT" > "$conf"
+  PATH="$fake:$PATH" run bash "$ROOT/scripts/sync-commands.sh" --conf="$conf" --no-activate
+  [ "$status" -eq 0 ]
+  [ "$(grep -c . "$BATS_TEST_TMPDIR/rsync.log")" -ge 2 ]
+  [ "$(grep -c -- '--exclude=__pycache__/ --exclude=.DS_Store' "$BATS_TEST_TMPDIR/rsync.log")" -eq "$(grep -c . "$BATS_TEST_TMPDIR/rsync.log")" ]
+  grep -q 'skills/browser-mcp' "$BATS_TEST_TMPDIR/rsync.log"
+}
